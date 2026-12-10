@@ -11,6 +11,7 @@ final class Dictation {
     private let panel: LauncherPanel
     private let transcriber = Transcriber()
     private let hud = DictationHUD()
+    private let aura = CursorAura()
     private var state = State.idle
     private var recorder: Recorder?
     private var work: Task<Void, Never>?
@@ -56,18 +57,19 @@ final class Dictation {
 
     /// The download takes minutes, so it ends with a message and not with a live microphone.
     private func download() async throws {
-        show("Downloading the speech model…")
+        // At the bottom of the screen: for minutes, it would be in the way next to the pointer.
+        show("Downloading the speech model…", at: .screenBottom)
         try await Transcriber.download { [weak self] fraction in
             Task { @MainActor in
                 guard let self, self.state == .preparing else { return }
-                self.show("Downloading the speech model… \(Int(fraction * 100))%")
+                self.show("Downloading the speech model… \(Int(fraction * 100))%", at: .screenBottom)
             }
         }
-        show("Preparing the speech model…")
+        show("Preparing the speech model…", at: .screenBottom)
         try await transcriber.load()
         state = .idle
         let key = config.dictation.hotkey.map { $0.glyphs.joined() + " to start" } ?? "ready"
-        show("Dictation is ready: \(key)", hideAfter: 5)
+        show("Dictation is ready: \(key)", at: .screenBottom, hideAfter: 5)
     }
 
     private func listen() throws {
@@ -76,14 +78,15 @@ final class Dictation {
         let recorder = Recorder { [weak self] level in
             Task { @MainActor in
                 guard let self, self.state == .listening else { return }
-                self.hud.level = CGFloat(level)
+                self.aura.setLevel(CGFloat(level))
             }
         }
         try recorder.start()
         self.recorder = recorder
         state = .listening
         escape = (try? KeyCombo(parsing: "escape")).flatMap { HotKey($0) { [weak self] in self?.cancel() } }
-        show("Listening…  ⎋ cancels", level: 0)
+        hud.hide()
+        aura.show(.listening)
         // Ready by the time the talking is done; a failure shows up when transcribing.
         Task { [transcriber] in _ = try? await transcriber.load() }
     }
@@ -91,7 +94,7 @@ final class Dictation {
     private func finish() {
         guard let recorder else { return }
         state = .transcribing
-        show("Transcribing…")
+        aura.show(.transcribing)
         work = Task {
             // The end of the last word may still be on its way from the microphone.
             try? await Task.sleep(for: .milliseconds(150))
@@ -137,9 +140,10 @@ final class Dictation {
         escape = nil
         state = .idle
         hud.hide()
+        aura.hide()
     }
 
-    private func show(_ text: String, isError: Bool = false, level: CGFloat? = nil, hideAfter: TimeInterval? = nil) {
-        hud.show(text, isError: isError, level: level, appearance: config.appearance, hideAfter: hideAfter)
+    private func show(_ text: String, isError: Bool = false, at place: DictationHUD.Place = .pointer, hideAfter: TimeInterval? = nil) {
+        hud.show(text, isError: isError, at: place, appearance: config.appearance, hideAfter: hideAfter)
     }
 }

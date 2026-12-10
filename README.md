@@ -31,7 +31,8 @@ prefixes, word beginnings (`sys set`, `vsc`), substrings and loose spellings. Ru
 ## Dictation
 
 Press **⌥⇧Space**, talk, press it again. The text goes into Beacon's search field when Beacon is open, otherwise
-into the app you are in. ⎋ cancels. Set `hotkey` under `[dictation]` to change the shortcut, or to `""` to turn it off.
+into the app you are in. ⎋ cancels.
+While it listens, a ring of light around the mouse pointer moves with your voice. Set `hotkey` under `[dictation]` to change the shortcut, or to `""` to turn it off.
 
 Speech is recognized on your Mac by [Parakeet Ultra](https://huggingface.co/moondream/parakeet-ultra), Moondream's
 further training of NVIDIA's [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) (CC BY 4.0),
