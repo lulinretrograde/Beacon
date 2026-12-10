@@ -2,7 +2,7 @@ import AppKit
 import AVFoundation
 import BeaconCore
 
-/// Hotkey, talk, hotkey: the words land in Beacon's search field when it is open, or else in the app in front.
+/// Hotkey, talk, hotkey, or talk while holding it: the words land in Beacon's search field when it is open, or else in the app in front.
 @MainActor
 final class Dictation {
     private enum State { case idle, preparing, listening, transcribing }
@@ -13,6 +13,10 @@ final class Dictation {
     private let hud = DictationHUD()
     private let aura: CursorAura
     private var state = State.idle
+    private var key = HoldToTalk()
+    var isActive: Bool { state != .idle }
+    /// Runs whenever a dictation is over, however it ended.
+    var onEnd: (() -> Void)?
     private var recorder: Recorder?
     private var work: Task<Void, Never>?
     private var escape: HotKey?
@@ -28,11 +32,17 @@ final class Dictation {
         aura = CursorAura(config.effect)
     }
 
-    func toggle() {
-        switch state {
-        case .idle: prepare()
-        case .listening: finish()
-        case .preparing, .transcribing: break
+    func toggle() { run(key.pressed()) }
+
+    func pressed(at time: Double) { run(key.pressed(at: time)) }
+
+    func released(at time: Double) { run(key.released(at: time, hold: config.dictation.hold)) }
+
+    private func run(_ action: HoldToTalk.Action?) {
+        switch action {
+        case .start: prepare()
+        case .stop: finish()
+        case nil: break
         }
     }
 
@@ -72,14 +82,14 @@ final class Dictation {
         }
         show("Preparing the speech model…", at: .screenBottom)
         try await transcriber.load()
-        state = .idle
+        becomeIdle()
         let key = config.dictation.hotkey.map { $0.glyphs.joined() + " to start" } ?? "ready"
         show("Dictation is ready: \(key)", at: .screenBottom, hideAfter: 5)
     }
 
     private func listen() throws {
         // The microphone permission dialog takes focus, which closes Beacon.
-        if startedInPanel, !panel.isVisible { state = .idle; return }
+        if startedInPanel, !panel.isVisible { return becomeIdle() }
         let recorder = Recorder { [weak self] level in
             Task { @MainActor in
                 guard let self, self.state == .listening else { return }
@@ -101,6 +111,7 @@ final class Dictation {
             // Ready by the time the talking is done; a failure shows up when transcribing.
             Task { [transcriber] in _ = try? await transcriber.load() }
         }
+        run(key.ready())
     }
 
     private var fillers: FillerWords { config.dictation.removeFillers ? .load() : FillerWords([]) }
@@ -219,9 +230,15 @@ final class Dictation {
         recorder = nil
         escape?.unregister()
         escape = nil
-        state = .idle
         hud.hide()
         aura.hide()
+        becomeIdle()
+    }
+
+    private func becomeIdle() {
+        state = .idle
+        key.ended()
+        onEnd?()
     }
 
     private func show(_ text: String, isError: Bool = false, at place: DictationHUD.Place = .pointer, hideAfter: TimeInterval? = nil) {

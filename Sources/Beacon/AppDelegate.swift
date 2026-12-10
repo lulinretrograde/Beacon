@@ -20,6 +20,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var fillerWordsWindow = FillerWordsWindow()
     private var dictation: Dictation!
     private var dictationHotKey: HotKey?
+    /// The shortcut changed during a dictation; registering it again would lose the release of a held key.
+    private var dictationHotKeyIsOutdated = false
     private var configWatcher: FileWatcher?
     private var appWatcher: FileWatcher?
 
@@ -40,6 +42,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.showError(error)
         dictation = Dictation(panel: panel, config: config)
         panel.onDismiss = { [weak self] in self?.dictation.panelDismissed() }
+        dictation.onEnd = { [weak self] in
+            guard let self, self.dictationHotKeyIsOutdated else { return }
+            self.registerDictationHotKey()
+        }
 
         catalog.onChange = { [weak self] in
             guard let self else { return }
@@ -226,10 +232,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func registerDictationHotKey() {
+        dictationHotKeyIsOutdated = dictation.isActive
+        guard !dictationHotKeyIsOutdated else { return }
         dictationHotKey?.unregister()
         dictationHotKey = nil
         if let combo = config.dictation.hotkey {
-            dictationHotKey = HotKey(combo) { [weak self] in self?.dictation.toggle() }
+            dictationHotKey = HotKey(combo, release: { [weak self] in self?.dictation.released(at: HotKey.eventTime) },
+                                     action: { [weak self] in self?.dictation.pressed(at: HotKey.eventTime) })
             if dictationHotKey == nil { panel.showError("couldn't register the dictation hotkey \(combo): it is already in use") }
         }
         updateMenu()

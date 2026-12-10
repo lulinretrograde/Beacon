@@ -39,6 +39,7 @@ public struct Config: Equatable, Sendable {
     public struct Dictation: Equatable, Sendable {
         /// nil turns dictation off.
         public var hotkey: KeyCombo?
+        public var hold: Bool
         public var live: Bool
         public var removeFillers: Bool
         public var digits: Bool
@@ -143,6 +144,9 @@ public struct Config: Equatable, Sendable {
     # the model (about 630 MB) is downloaded on first use. "" turns dictation off.
     # macOS uses alt+cmd+space for "Show Finder search window"; turn that off next to the Spotlight shortcut.
     hotkey = "alt+cmd+space"
+    # Or hold the shortcut while you talk and let go to finish. false = only press and press again.
+    # While keys like alt and cmd are held, Escape can't cancel; with a shortcut such as "f5" it can.
+    hold = true
     # Type each word as you speak. false = insert everything at once when you are done.
     live = true
     # Leave out words like "um". Edit the list with the command "Beacon Filler Words".
@@ -260,6 +264,7 @@ public struct Config: Equatable, Sendable {
         let dictationKey = try get("dictation", "hotkey", \.string)
         dictation = Dictation(
             hotkey: dictationKey.isEmpty ? nil : try KeyCombo(parsing: dictationKey),
+            hold: try get("dictation", "hold", \.bool),
             live: try get("dictation", "live", \.bool),
             removeFillers: try get("dictation", "remove_fillers", \.bool),
             digits: try get("dictation", "digits", \.bool),

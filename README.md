@@ -30,8 +30,8 @@ prefixes, word beginnings (`sys set`, `vsc`), substrings and loose spellings. Ru
 
 ## Dictation
 
-Press **⌥⌘Space**, talk, press it again. The words are typed as you speak, about half a second behind: into Beacon's
-search field when Beacon is open, otherwise into the app you are in. ⎋ stops without the rest. If you switch to
+Press **⌥⌘Space**, talk, press it again. Or hold it while you talk and let go (`hold = false` turns that off). The words are typed as you speak, about half a second behind: into Beacon's
+search field when Beacon is open, otherwise into the app you are in. ⎋ stops without the rest, though not while you hold ⌥⌘: macOS keeps ⌥⌘⎋ for itself. If you switch to
 another app, typing waits until you are back. `live = false` inserts everything at once at the end instead.
 
 While it listens, a time spell turns around the mouse pointer and moves with your voice; it runs backwards while the

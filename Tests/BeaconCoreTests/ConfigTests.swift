@@ -30,6 +30,12 @@ struct ConfigTests {
         #expect(throws: ConfigError.self) { try Config.parse("[dictation]\nhotkey = \"hyper+x\"") }
     }
 
+    @Test func holdToTalk() throws {
+        #expect(Config.standard.dictation.hold)
+        #expect(try !Config.parse("[dictation]\nhold = false").dictation.hold)
+        #expect(throws: ConfigError.self) { try Config.parse("[dictation]\nhold = \"yes\"") }
+    }
+
     @Test func newSettings() throws {
         let c = try Config.parse("show_menu_bar_icon = false\nopen_on = \"main\"\n[effect]\nsize = 2\ncolor = \"#ff8800\"")
         #expect(!c.showMenuBarIcon)
