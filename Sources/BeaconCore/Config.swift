@@ -120,12 +120,13 @@ public struct Config: Equatable, Sendable {
     open_on = "mouse"
 
     [search]
-    # Folders scanned for apps. "~" is your home folder.
+    # Folders scanned for apps; a path may also be a single app. "~" is your home folder.
     paths = [
       "/Applications",
       "/System/Applications",
       "/System/Applications/Utilities",
       "/System/Library/CoreServices/Applications",
+      "/System/Library/CoreServices/Finder.app",
       "~/Applications",
     ]
     # How many folder levels below each path to look into.
