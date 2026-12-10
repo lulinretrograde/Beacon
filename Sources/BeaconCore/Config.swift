@@ -40,6 +40,7 @@ public struct Config: Equatable, Sendable {
         /// nil turns dictation off.
         public var hotkey: KeyCombo?
         public var hold: Bool
+        public var microphone: MicrophoneChoice
         public var live: Bool
         public var removeFillers: Bool
         public var digits: Bool
@@ -147,6 +148,9 @@ public struct Config: Equatable, Sendable {
     # Or hold the shortcut while you talk and let go to finish. false = only press and press again.
     # While keys like alt and cmd are held, Escape can't cancel; with a shortcut such as "f5" it can.
     hold = true
+    # "builtin" = this Mac's own microphone, so that music in AirPods keeps its quality. "default" = the one
+    # chosen in System Settings. For a better one that you plug in, use that or part of its name: "Yeti".
+    microphone = "builtin"
     # Type each word as you speak. false = insert everything at once when you are done.
     live = true
     # Leave out words like "um". Edit the list with the command "Beacon Filler Words".
@@ -265,6 +269,7 @@ public struct Config: Equatable, Sendable {
         dictation = Dictation(
             hotkey: dictationKey.isEmpty ? nil : try KeyCombo(parsing: dictationKey),
             hold: try get("dictation", "hold", \.bool),
+            microphone: try MicrophoneChoice(try get("dictation", "microphone", \.string)),
             live: try get("dictation", "live", \.bool),
             removeFillers: try get("dictation", "remove_fillers", \.bool),
             digits: try get("dictation", "digits", \.bool),

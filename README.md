@@ -37,6 +37,10 @@ another app, typing waits until you are back. `live = false` inserts everything 
 While it listens, a time spell turns around the mouse pointer and moves with your voice; it runs backwards while the
 last words are worked out. Its color, size, speed and sparks are under `[effect]`.
 
+Beacon listens to the Mac's own microphone, because opening the one in AirPods would drop their sound to call quality.
+If you use a better one, set `microphone` under `[dictation]` to part of its name, like `"Yeti"`, or to `"default"` for
+the one chosen in System Settings.
+
 macOS uses ⌥⌘Space for "Show Finder search window"; turn that off next to the Spotlight shortcut. Or set `hotkey`
 under `[dictation]` to another shortcut, or to `""` to turn dictation off.
 

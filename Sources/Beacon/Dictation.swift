@@ -18,6 +18,8 @@ final class Dictation {
     /// Runs whenever a dictation is over, however it ended.
     var onEnd: (() -> Void)?
     private var recorder: Recorder?
+    /// The name already reported as missing; once is enough.
+    private var missingMicrophone: String?
     private var work: Task<Void, Never>?
     private var escape: HotKey?
     private var startedInPanel = false
@@ -48,7 +50,8 @@ final class Dictation {
 
     /// Closing Beacon drops a dictation meant for its search field.
     func panelDismissed() {
-        if startedInPanel, state == .listening || state == .transcribing { cancel() }
+        // With a recorder, because the permission dialog closes Beacon too.
+        if startedInPanel, state == .listening || state == .transcribing || recorder != nil { cancel() }
     }
 
     private func prepare() {
@@ -60,7 +63,7 @@ final class Dictation {
                     return fail("Allow Beacon to use the microphone in System Settings › Privacy & Security")
                 }
                 if Transcriber.isDownloaded {
-                    try listen()
+                    try await listen()
                 } else {
                     try await download()
                 }
@@ -87,20 +90,31 @@ final class Dictation {
         show("Dictation is ready: \(key)", at: .screenBottom, hideAfter: 5)
     }
 
-    private func listen() throws {
+    private func listen() async throws {
         // The microphone permission dialog takes focus, which closes Beacon.
         if startedInPanel, !panel.isVisible { return becomeIdle() }
-        let recorder = Recorder { [weak self] level in
+        let choice = config.dictation.microphone
+        let recorder = Recorder(choice) { [weak self] level in
             Task { @MainActor in
                 guard let self, self.state == .listening else { return }
                 self.aura.setLevel(CGFloat(level))
             }
         }
-        try recorder.start()
         self.recorder = recorder
-        state = .listening
         escape = (try? KeyCombo(parsing: "escape")).flatMap { HotKey($0) { [weak self] in self?.cancel() } }
+        let found: Bool
+        do { found = try await recorder.start() } catch {
+            guard self.recorder === recorder else { return }
+            throw error
+        }
+        // Starting takes a moment, in which the dictation may have been cancelled.
+        guard self.recorder === recorder else { return }
+        state = .listening
         hud.hide()
+        if !found, case .named(let name) = choice, missingMicrophone != name {
+            missingMicrophone = name
+            show("No microphone called \"\(name)\" found, using another one", hideAfter: 4)
+        }
         aura.show(.listening)
         session = LiveSession()
         typer = nil

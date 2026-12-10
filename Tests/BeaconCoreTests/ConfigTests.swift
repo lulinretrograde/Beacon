@@ -36,6 +36,12 @@ struct ConfigTests {
         #expect(throws: ConfigError.self) { try Config.parse("[dictation]\nhold = \"yes\"") }
     }
 
+    @Test func microphone() throws {
+        #expect(Config.standard.dictation.microphone == .builtIn)
+        #expect(try Config.parse("[dictation]\nmicrophone = \"Yeti\"").dictation.microphone == .named("Yeti"))
+        #expect(throws: ConfigError.self) { try Config.parse("[dictation]\nmicrophone = \"\"") }
+    }
+
     @Test func newSettings() throws {
         let c = try Config.parse("show_menu_bar_icon = false\nopen_on = \"main\"\n[effect]\nsize = 2\ncolor = \"#ff8800\"")
         #expect(!c.showMenuBarIcon)
