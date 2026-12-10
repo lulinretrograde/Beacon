@@ -3,13 +3,15 @@ import AppKit
 /// What one row shows.
 struct RowModel: Equatable {
     var title: String
+    /// Dimmed, after the title.
+    var detail: String?
     var kind: String
     /// The kind is drawn in the accent color, e.g. for running apps.
     var highlighted: Bool
     var icon: CGImage?
 
     static func == (a: RowModel, b: RowModel) -> Bool {
-        a.title == b.title && a.kind == b.kind && a.highlighted == b.highlighted && a.icon === b.icon
+        a.title == b.title && a.detail == b.detail && a.kind == b.kind && a.highlighted == b.highlighted && a.icon === b.icon
     }
 }
 
@@ -78,7 +80,7 @@ final class ResultRow: NSView {
     func show(_ new: RowModel, selected: Bool) {
         guard let theme else { return }
         if new != model {
-            titleLayer.string = new.title
+            titleLayer.string = new.detail.map { title(new.title, detail: $0, theme) } ?? new.title as Any
             kindLayer.string = new.kind
             iconLayer.contents = new.icon
         }
@@ -90,6 +92,13 @@ final class ResultRow: NSView {
         model = new
         isSelected = selected
         isHidden = false
+    }
+
+    /// A layer's font and color don't reach an attributed string, so it brings its own.
+    private func title(_ title: String, detail: String, _ theme: Theme) -> NSAttributedString {
+        let text = NSMutableAttributedString(string: title, attributes: [.font: theme.font, .foregroundColor: theme.config.foreground.cgColor])
+        text.append(NSAttributedString(string: "  " + detail, attributes: [.font: theme.font, .foregroundColor: theme.config.dimmed.cgColor]))
+        return text
     }
 
     func clear() {

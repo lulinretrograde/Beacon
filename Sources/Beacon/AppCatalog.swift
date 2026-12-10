@@ -12,8 +12,13 @@ final class AppCatalog {
     private var exclude: Set<String> = []
     private var commands: [Entry] = []
     var scripts: [Script] = []
+    private var settings: [Entry] = []
+    private var listsSettings = false
+    private var hasScannedSettings = false
     /// Runs after a rescan found a different set of apps.
     var onChange: (() -> Void)?
+    /// Runs when System Settings has been read.
+    var onSettings: (() -> Void)?
 
     init() { usage.prune() }
 
@@ -22,7 +27,24 @@ final class AppCatalog {
         calculates = search.calculator
         exclude = Set(search.exclude.map { $0.lowercased() })
         commands = search.commands ? Command.allCases.map(\.entry) : []
+        listsSettings = search.settings
+        scanSettings()
         rescan(roots: search.paths, maxDepth: search.maxDepth)
+    }
+
+    /// Once: the settings change only with macOS itself.
+    private func scanSettings() {
+        guard listsSettings, !hasScannedSettings else { return }
+        hasScannedSettings = true
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let found = SettingsScanner.scan().map(Entry.setting)
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self?.settings = found
+                    self?.onSettings?()
+                }
+            }
+        }
     }
 
     private func rescan(roots: [String], maxDepth: Int) {
@@ -47,8 +69,9 @@ final class AppCatalog {
         let apps = apps.map(Entry.app)
         if q.isEmpty { return rankByUsage ? usage.ordered(apps, now: now, key: \.id) : apps }
         let usage = self.usage, byUsage = rankByUsage
+        let entries = apps + commands + scripts.map(Entry.script) + (listsSettings ? settings : [])
         let result = calculates ? Calculator.result(of: q).map { [Entry.result($0)] } ?? [] : []
-        return result + FuzzyMatcher.rank(q, apps + commands + scripts.map(Entry.script), name: \.name, boost: { byUsage ? usage.boost($0.id, now: now) : 0 })
+        return result + FuzzyMatcher.rank(entries, score: { $0.score(for: q) }, boost: { byUsage ? usage.boost($0.id, now: now) : 0 })
     }
 
     func recordLaunch(_ entry: Entry) {

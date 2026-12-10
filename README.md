@@ -32,6 +32,10 @@ prefixes, word beginnings (`sys set`, `vsc`), substrings, loose spellings and wo
 
 ⌘Q and ⌘R ask the app to quit, so it can still ask about unsaved changes. Finder can only be restarted.
 
+System Settings is searched too: type `display`, `night shift` or `firewall`, and ↩ opens the pane at that setting.
+Settings are also found by the words Apple lists for them, in your Mac's language, and come after apps that match as well.
+`settings = false` under `[search]` turns it off.
+
 Type a calculation, such as `12*3.5`, `(2+3)^2` or `200*15%`, and ↩ copies the result. Both `3,5` and `3.5` work.
 `calculator = false` under `[search]` turns it off.
 

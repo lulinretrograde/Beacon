@@ -38,9 +38,14 @@ public enum FuzzyMatcher {
     /// `boost` adds a bonus per item (e.g. from usage), meant to stay below 900.
     public static func rank<T>(_ query: String, _ items: [T], name: (T) -> String,
                                boost: (T) -> Int = { _ in 0 }) -> [T] {
+        rank(items, score: { score(query, name($0)) }, boost: boost)
+    }
+
+    /// The same for items that work out their own score.
+    public static func rank<T>(_ items: [T], score: (T) -> Int?, boost: (T) -> Int = { _ in 0 }) -> [T] {
         var hits: [(item: T, score: Int, index: Int)] = []
         for (i, item) in items.enumerated() {
-            if let s = score(query, name(item)) { hits.append((item, s + boost(item), i)) }
+            if let s = score(item) { hits.append((item, s + boost(item), i)) }
         }
         hits.sort { $0.score != $1.score ? $0.score > $1.score : $0.index < $1.index }
         return hits.map(\.item)

@@ -33,14 +33,23 @@ enum Command: String, CaseIterable {
 }
 
 extension Entry {
-    /// The SF Symbol drawn for it; nil for apps, which have icons.
+    /// The SF Symbol drawn for it; nil for apps and settings, which have icons.
     var symbol: String? {
         switch self {
-        case .app: nil
+        case .app, .setting: nil
         case .command(let id, _): Command(id: id)?.symbol
         case .script(let script), .confirm(let script): script.symbol
         case .result: "equal.square"
         case .line: "text.alignleft"
+        }
+    }
+
+    /// The bundle whose icon is drawn for it; nil if it has a symbol.
+    var iconPath: String? {
+        switch self {
+        case .app(let app): app.path
+        case .setting(let setting): setting.panePath
+        default: nil
         }
     }
 }

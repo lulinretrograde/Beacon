@@ -34,6 +34,7 @@ public struct Config: Equatable, Sendable {
         public var rankByUsage: Bool
         public var exclude: [String]
         public var commands: Bool
+        public var settings: Bool
         public var calculator: Bool
     }
 
@@ -150,6 +151,8 @@ public struct Config: Equatable, Sendable {
     exclude = []
     # Also find Beacon's own commands, such as "Beacon Filler Words" and "Quit Beacon".
     commands = true
+    # Also find the panes of System Settings and the settings in them, such as "Night Shift".
+    settings = true
     # Work out what is typed, such as 12*3.5 or (2+3)^2. Return copies the result.
     calculator = true
 
@@ -309,6 +312,7 @@ public struct Config: Equatable, Sendable {
             rankByUsage: try get("search", "rank_by_usage", \.bool),
             exclude: try strings("search", "exclude"),
             commands: try get("search", "commands", \.bool),
+            settings: try get("search", "settings", \.bool),
             calculator: try get("search", "calculator", \.bool)
         )
         scripts = try Script.all(in: t["scripts"])

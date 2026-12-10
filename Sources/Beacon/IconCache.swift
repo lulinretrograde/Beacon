@@ -1,5 +1,6 @@
 import AppKit
 import BeaconCore
+import UniformTypeIdentifiers
 
 /// App icons rendered once at row size and kept as bitmaps, so scrolling never decodes an .icns.
 final class IconCache: @unchecked Sendable {
@@ -46,8 +47,8 @@ final class IconCache: @unchecked Sendable {
         if px == pixels { images[key] = image }
     }
 
-    /// Entries with the same symbol share its image.
-    private static func key(_ entry: Entry) -> String { entry.symbol.map { "symbol:" + $0 } ?? entry.id }
+    /// Entries with the same symbol share its image, and settings that of their pane.
+    private static func key(_ entry: Entry) -> String { entry.symbol.map { "symbol:" + $0 } ?? entry.iconPath ?? entry.id }
 
     private static func image(_ symbol: String) -> NSImage? {
         // A script's symbol comes from the config, and may not exist.
@@ -56,8 +57,15 @@ final class IconCache: @unchecked Sendable {
             .withSymbolConfiguration(.init(pointSize: 64, weight: .regular).applying(.init(paletteColors: [.systemGray])))
     }
 
+    private static func bundleIcon(_ entry: Entry) -> NSImage? {
+        if case .setting(let setting) = entry, let type = setting.iconType.flatMap({ UTType($0) }) {
+            return NSWorkspace.shared.icon(for: type)
+        }
+        return entry.iconPath.map { NSWorkspace.shared.icon(forFile: $0) }
+    }
+
     private static func render(_ entry: Entry, _ px: Int) -> CGImage? {
-        guard px > 0, let icon = entry.app.map({ NSWorkspace.shared.icon(forFile: $0.path) }) ?? entry.symbol.flatMap(image)
+        guard px > 0, let icon = bundleIcon(entry) ?? entry.symbol.flatMap(image)
         else { return nil }
         guard let ctx = CGContext(data: nil, width: px, height: px, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpace(name: CGColorSpace.sRGB)!,

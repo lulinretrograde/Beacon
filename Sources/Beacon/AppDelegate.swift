@@ -63,6 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.panel.reload(keepSelection: true)
             self.registerAppHotKeys()
         }
+        catalog.onSettings = { [weak self] in self?.panel.reload(keepSelection: true) }
         catalog.scripts = config.scripts
         catalog.apply(config.search)
 
@@ -112,6 +113,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             catalog.recordLaunch(entry)
             if let command = Command(id: id) { run(command) }
         case .script(let script): scripts.launch(script) // counted when it starts
+        case .setting(let setting):
+            catalog.recordLaunch(entry)
+            if let url = setting.url { NSWorkspace.shared.open(url) }
         case .result(let text): TextInserter.copy(text)
         case .confirm, .line: break // only in lists of their own
         }

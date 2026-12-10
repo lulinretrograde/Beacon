@@ -354,7 +354,7 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate {
             let index = offset + i
             guard index < results.count else { row.clear(); continue }
             let entry = results[index]
-            row.show(RowModel(title: entry.name, kind: entry.kind, highlighted: entry.app.map { running.contains($0) } ?? false,
+            row.show(RowModel(title: entry.name, detail: entry.detail, kind: entry.kind, highlighted: entry.app.map { running.contains($0) } ?? false,
                               icon: config.appearance.showIcons ? icons.icon(for: entry) : nil),
                      selected: index == selected)
         }
