@@ -11,7 +11,7 @@ final class HistoryControl {
     private let panel: LauncherPanel
     private let hud: DictationHUD
     /// One window at a time.
-    private var open: SpellPanel?
+    private var open: DialogPanel?
     private var isPasting = false
 
     init(panel: LauncherPanel, hud: DictationHUD, config: Config) {
@@ -102,8 +102,8 @@ final class HistoryControl {
 
     func clear() {
         open?.close()
-        let panel = SpellPanel(title: "Clear Dictation History?", text: "This deletes every dictation that was kept, and the password. It can't be undone.",
-                               look: SpellLook(config, isError: true), actions: [
+        let panel = DialogPanel(title: "Clear Dictation History?", text: "This deletes every dictation that was kept, and the password. It can't be undone.",
+                               look: DialogLook(config, isError: true), actions: [
             .init(title: "Cancel"),
             .init(title: "Clear") { [weak self] in
                 guard let self else { return }
@@ -134,8 +134,8 @@ final class HistoryControl {
     private func ask(_ title: String, _ text: String, fields names: [String], problem: String?, action: String, cancel: String,
                      cancelled: @escaping () -> Void = {}, then: @escaping ([String]) -> Void) {
         open?.close()
-        let form = PasswordForm(names, problem: problem, look: SpellLook(config))
-        let panel = SpellPanel(title: title, text: text, look: SpellLook(config), content: form, actions: [
+        let form = PasswordForm(names, problem: problem, look: DialogLook(config))
+        let panel = DialogPanel(title: title, text: text, look: DialogLook(config), content: form, actions: [
             .init(title: action) { then(form.typed) },
             .init(title: cancel, run: cancelled),
         ])
@@ -159,7 +159,7 @@ final class PasswordForm: NSStackView {
     var onReturn: (() -> Void)?
     var typed: [String] { fields.map(\.stringValue) }
 
-    init(_ names: [String], problem: String?, look: SpellLook) {
+    init(_ names: [String], problem: String?, look: DialogLook) {
         fields = names.map { _ in NSSecureTextField() }
         super.init(frame: .zero)
         orientation = .vertical
@@ -177,12 +177,7 @@ final class PasswordForm: NSStackView {
             field.target = self
             field.action = #selector(next(_:))
             (field.cell as? NSTextFieldCell)?.sendsActionOnEndEditing = false
-            let box = NSView()
-            box.wantsLayer = true
-            box.layer?.cornerRadius = 8
-            box.layer?.borderWidth = 1
-            box.layer?.borderColor = look.effect.glow.withAlphaComponent(0.5).cgColor
-            box.layer?.backgroundColor = look.effect.glow.withAlphaComponent(0.06).cgColor
+            let box = look.fieldBox()
             field.translatesAutoresizingMaskIntoConstraints = false
             box.addSubview(field)
             addArrangedSubview(box)

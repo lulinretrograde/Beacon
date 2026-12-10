@@ -55,7 +55,12 @@ public struct Config: Equatable, Sendable {
     /// The time spell around the mouse pointer.
     public struct Effect: Equatable, Sendable {
         public var enabled: Bool
+        /// While listening; the others follow the dictation.
         public var color: RGBA
+        public var starting: RGBA
+        public var transcribing: RGBA
+        public var done: RGBA
+        public var failed: RGBA
         public var size: Double
         public var speed: Double
         public var sparks: Bool
@@ -204,7 +209,12 @@ public struct Config: Equatable, Sendable {
     # The time spell around the mouse pointer while you dictate.
     [effect]
     enabled = true
-    color = "#0dc761"
+    # One neon color per stage. Each is drawn as a gradient with its neighbors on the color wheel.
+    color = "#0dc761"                # listening
+    color_starting = "#ff9d00"       # the microphone is being turned on; wait for the next color to speak
+    color_transcribing = "#b026ff"   # the last words are worked out
+    color_done = "#00d5ff"
+    color_failed = "#ff2e4d"         # also when nothing was heard
     size = 1.0              # 0.5 = half as big, 2 = twice as big
     speed = 1.0             # how fast it turns
     sparks = true
@@ -328,8 +338,11 @@ public struct Config: Equatable, Sendable {
         guard (0...10_000).contains(dictation.history) else { throw ConfigError("'dictation.history' goes from 0 to 10000") }
         appHotKeys = try AppHotKey.all(in: t["hotkeys"], taken: ["hotkey": hotkey, "dictation.hotkey": dictation.hotkey,
                                                                   "dictation.paste_last": dictation.pasteLast])
+        func effectColor(_ key: String) throws -> RGBA { try RGBA(hex: try get("effect", key, \.string)) }
         effect = Effect(
-            enabled: try get("effect", "enabled", \.bool), color: try RGBA(hex: try get("effect", "color", \.string)),
+            enabled: try get("effect", "enabled", \.bool), color: try effectColor("color"),
+            starting: try effectColor("color_starting"), transcribing: try effectColor("color_transcribing"),
+            done: try effectColor("color_done"), failed: try effectColor("color_failed"),
             size: try get("effect", "size", \.double), speed: try get("effect", "speed", \.double),
             sparks: try get("effect", "sparks", \.bool)
         )

@@ -146,6 +146,7 @@ final class Dictation {
             }
         }
         self.recorder = recorder
+        aura.show(.starting)
         escape = (try? KeyCombo(parsing: "escape")).flatMap { HotKey($0) { [weak self] in self?.cancel() } }
         let found: Bool
         do { found = try await recorder.start() } catch {
@@ -213,7 +214,7 @@ final class Dictation {
         guard !Task.isCancelled else { return }
         let seconds = Double(recorder.recorded().count) / Recorder.sampleRate
         let typer = typer, whole = session.transcript.text, inPanel = startedInPanel
-        end()
+        end(whole.isEmpty ? .failed : .done)
         guard !whole.isEmpty else { return show("Didn't hear anything", hideAfter: 2) }
         if inPanel {
             // The end of a sentence would only get in the way of the search.
@@ -256,7 +257,7 @@ final class Dictation {
                 let text = samples.count < Int(Recorder.sampleRate * 0.3) ? "" : clean(try await transcriber.transcribe(samples))
                 await TextInserter.modifiersReleased()
                 guard !Task.isCancelled else { return }
-                end()
+                end(text.isEmpty ? .failed : .done)
                 deliver(text, seconds: Double(samples.count) / Recorder.sampleRate)
             } catch {
                 guard !Task.isCancelled else { return }
@@ -281,11 +282,12 @@ final class Dictation {
     }
 
     private func fail(_ message: String) {
-        end()
+        end(.failed)
         show("Dictation: \(message)", isError: true, hideAfter: 6)
     }
 
-    private func end() {
+    /// Without an outcome the effect just disappears.
+    private func end(_ outcome: CursorAura.Mode? = nil) {
         reading?.cancel()
         reading = nil
         typer = nil
@@ -294,7 +296,7 @@ final class Dictation {
         escape?.unregister()
         escape = nil
         hud.hide()
-        aura.hide()
+        if let outcome { aura.finish(outcome) } else { aura.hide() }
         becomeIdle()
     }
 

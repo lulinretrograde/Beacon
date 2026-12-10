@@ -130,7 +130,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard let self else { return }
-                    SpellPanel.alert("Couldn't open \(app.name)", error.localizedDescription, look: SpellLook(self.config, isError: true))
+                    DialogPanel.alert("Couldn't open \(app.name)", error.localizedDescription, look: DialogLook(self.config, isError: true))
                 }
             }
         }
@@ -141,7 +141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self else { return }
             // The app may have taken the focus with a question, and closed Beacon.
             if self.panel.isVisible { return self.panel.showNotice(message) }
-            SpellPanel.alert("Couldn't restart \(app.name)", message, look: SpellLook(self.config, isError: true))
+            DialogPanel.alert("Couldn't restart \(app.name)", message, look: DialogLook(self.config, isError: true))
         }
         if let message { panel.showNotice(message) }
     }
@@ -339,11 +339,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// `next` runs when there is no need to, or once it is answered.
     private func warnIfSpotlightHoldsHotKey(then next: @escaping () -> Void) {
         guard config.hotkey.keyCode == 49, config.hotkey.modifiers == [.command], HotKey.spotlightOwnsCmdSpace() else { return next() }
-        SpellPanel.alert("Spotlight is using ⌘Space", """
+        DialogPanel.alert("Spotlight is using ⌘Space", """
         To open Beacon with ⌘Space, turn off "Show Spotlight search" in System Settings › Keyboard › \
         Keyboard Shortcuts… › Spotlight. Beacon picks it up right away. Until then, open Beacon from its menu bar icon, \
         or set another hotkey in the config.
-        """, look: SpellLook(config), actions: [
+        """, look: DialogLook(config), actions: [
             .init(title: "Open Keyboard Settings") {
                 guard let url = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension") else { return }
                 NSWorkspace.shared.open(url)
@@ -406,7 +406,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func toggleDictation() { dictation.toggle() }
-    @objc private func editFillerWords() { fillerWordsWindow.show(look: SpellLook(config)) }
+    @objc private func editFillerWords() { fillerWordsWindow.show(look: DialogLook(config)) }
     @objc private func allowPasting() { TextInserter.requestPermission() }
 
     @objc private func openPanel() { panel.present() }

@@ -48,6 +48,13 @@ struct ConfigTests {
         #expect(throws: ConfigError.self) { try Config.parse("[dictation]\nvocabulary = [1]") }
     }
 
+    @Test func effectColors() throws {
+        let c = try Config.parse("[effect]\ncolor_transcribing = \"#ff0000\"").effect
+        #expect(c.transcribing == RGBA(r: 1, g: 0, b: 0))
+        #expect(c.done == Config.standard.effect.done)
+        #expect(throws: ConfigError.self) { try Config.parse("[effect]\ncolor_done = \"blue\"") }
+    }
+
     @Test func history() throws {
         #expect(Config.standard.dictation.history == 100)
         #expect(Config.standard.dictation.pasteLast == nil)

@@ -6,9 +6,9 @@ import BeaconCore
 @MainActor
 final class FillerWordsWindow: NSObject, NSTokenFieldDelegate {
     private let field = NSTokenField()
-    private var panel: SpellPanel?
+    private var panel: DialogPanel?
 
-    func show(look: SpellLook) {
+    func show(look: DialogLook) {
         panel?.close()
         let a = look.theme.config
         field.delegate = self
@@ -24,12 +24,7 @@ final class FillerWordsWindow: NSObject, NSTokenFieldDelegate {
         field.textColor = a.foreground.nsColor
         field.objectValue = FillerWords.load().words
 
-        let box = NSView()
-        box.wantsLayer = true
-        box.layer?.cornerRadius = 8
-        box.layer?.borderWidth = 1
-        box.layer?.borderColor = look.effect.glow.withAlphaComponent(0.5).cgColor
-        box.layer?.backgroundColor = look.effect.glow.withAlphaComponent(0.06).cgColor
+        let box = look.fieldBox()
         field.translatesAutoresizingMaskIntoConstraints = false
         box.addSubview(field)
         NSLayoutConstraint.activate([
@@ -40,14 +35,13 @@ final class FillerWordsWindow: NSObject, NSTokenFieldDelegate {
             field.heightAnchor.constraint(equalToConstant: 96),
         ])
 
-        let panel = SpellPanel(
+        let panel = DialogPanel(
             title: "Filler Words",
             text: "Beacon leaves these out of what you dictate. Type a word or phrase and press Return to add it.",
             look: look, content: box,
             actions: [.init(title: "Done") { [weak self] in self?.save() },
                       .init(title: "Restore Defaults") { [weak self] in self?.restoreDefaults(look) }],
             lastIsCancel: false)
-        panel.appearance = NSAppearance(named: .darkAqua)
         self.panel = panel
         panel.present()
         panel.makeFirstResponder(field)
@@ -62,7 +56,7 @@ final class FillerWordsWindow: NSObject, NSTokenFieldDelegate {
         do { try FillerWords(words).save() } catch { NSLog("Beacon: filler words: \(error)") }
     }
 
-    private func restoreDefaults(_ look: SpellLook) {
+    private func restoreDefaults(_ look: DialogLook) {
         do { try FillerWords.standard.save() } catch { NSLog("Beacon: filler words: \(error)") }
         show(look: look)
     }

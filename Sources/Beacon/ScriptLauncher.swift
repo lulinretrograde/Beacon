@@ -66,7 +66,7 @@ final class ScriptLauncher {
                 }
             } catch {
                 if let list, panel.isShowing(list) { panel.pop() }
-                SpellPanel.alert("\(script.name) failed", error.localizedDescription, look: SpellLook(config, isError: true))
+                DialogPanel.alert("\(script.name) failed", error.localizedDescription, look: DialogLook(config, isError: true))
             }
         }
     }

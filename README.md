@@ -77,7 +77,9 @@ search field when Beacon is open, otherwise into the app you are in. ⎋ stops w
 another app, typing waits until you are back. `live = false` inserts everything at once at the end instead.
 
 While it listens, a time spell turns around the mouse pointer and moves with your voice; it runs backwards while the
-last words are worked out. Its color, size, speed and sparks are under `[effect]`.
+last words are worked out. Its colors show the stage: orange while the microphone starts, green while it listens, violet
+while it works out the last words, then blue when they are in, or red when that failed or nothing was heard. Colors, size,
+speed and sparks are under `[effect]`.
 
 Beacon listens to the Mac's own microphone, because opening the one in AirPods would drop their sound to call quality.
 If you use a better one, set `microphone` under `[dictation]` to part of its name, like `"Yeti"`, or to `"default"` for
