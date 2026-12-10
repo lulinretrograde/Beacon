@@ -14,6 +14,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hotKey: HotKey?
     private var statusItem: NSStatusItem?
     private var openItem: NSMenuItem?
+    private var dictationItem: NSMenuItem?
+    private var dictation: Dictation!
+    private var dictationHotKey: HotKey?
     private var configWatcher: FileWatcher?
     private var appWatcher: FileWatcher?
 
@@ -31,6 +34,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.onReveal = { app in NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: app.path)]) }
         panel.onOpenConfig = { [weak self] in self?.openConfig() }
         panel.showError(error)
+        dictation = Dictation(panel: panel, config: config)
+        panel.onDismiss = { [weak self] in self?.dictation.panelDismissed() }
 
         catalog.onChange = { [weak self] in
             guard let self else { return }
@@ -42,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         setUpStatusItem()
         registerHotKey()
+        registerDictationHotKey()
         watchConfig()
         watchApps()
         applyLoginItem()
@@ -125,13 +131,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.showError(error)
         guard error == nil else { return }
         if config.hotkey != old.hotkey { registerHotKey() }
+        if config.dictation != old.dictation { registerDictationHotKey() }
         if config.search != old.search {
             catalog.rankByUsage = config.search.rankByUsage
             catalog.rescan(roots: config.search.paths, maxDepth: config.search.maxDepth)
             watchApps()
         }
         if config.launchAtLogin != old.launchAtLogin { applyLoginItem() }
-        if config != old { panel.apply(config: config) }
+        if config != old {
+            panel.apply(config: config)
+            dictation.config = config
+        }
         updateMenu()
     }
 
@@ -163,6 +173,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         configText = nil
         reloadConfig()
         registerHotKey()
+        registerDictationHotKey()
         catalog.rescan(roots: config.search.paths, maxDepth: config.search.maxDepth)
     }
 
@@ -172,6 +183,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotKey?.unregister()
         hotKey = HotKey(config.hotkey) { [weak self] in self?.panel.toggle() }
         if hotKey == nil { panel.showError("couldn't register the hotkey \(config.hotkey): another app uses it") }
+        updateMenu()
+    }
+
+    private func registerDictationHotKey() {
+        dictationHotKey?.unregister()
+        dictationHotKey = nil
+        if let combo = config.dictation.hotkey {
+            dictationHotKey = HotKey(combo) { [weak self] in self?.dictation.toggle() }
+            if dictationHotKey == nil { panel.showError("couldn't register the dictation hotkey \(combo): it is already in use") }
+        }
         updateMenu()
     }
 
@@ -206,6 +227,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let open = NSMenuItem(title: "Open Beacon", action: #selector(openPanel), keyEquivalent: "")
         menu.addItem(open)
         openItem = open
+        let dictate = NSMenuItem(title: "Dictate", action: #selector(toggleDictation), keyEquivalent: "")
+        menu.addItem(dictate)
+        dictationItem = dictate
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Edit Config…", action: #selector(openConfig), keyEquivalent: ","))
         menu.addItem(NSMenuItem(title: "Reload", action: #selector(reloadEverything), keyEquivalent: "r"))
@@ -219,7 +243,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func updateMenu() {
         openItem?.title = "Open Beacon    \(config.hotkey.glyphs.joined())"
+        dictationItem?.isHidden = config.dictation.hotkey == nil
+        dictationItem?.title = "Dictate    \(config.dictation.hotkey?.glyphs.joined() ?? "")"
     }
+
+    @objc private func toggleDictation() { dictation.toggle() }
 
     @objc private func openPanel() { panel.present() }
 

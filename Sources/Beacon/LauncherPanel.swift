@@ -15,6 +15,7 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate {
     var onLaunch: ((AppItem) -> Void)?
     var onReveal: ((AppItem) -> Void)?
     var onOpenConfig: (() -> Void)?
+    var onDismiss: (() -> Void)?
 
     private let catalog: AppCatalog
     private let icons: IconCache
@@ -215,6 +216,13 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate {
     func dismiss() {
         orderOut(nil)
         field.stringValue = ""
+        onDismiss?()
+    }
+
+    /// Types `text` at the caret of the search field, as if it came from the keyboard.
+    func insert(_ text: String) {
+        makeFirstResponder(field)
+        editor.insertText(text, replacementRange: editor.selectedRange())
     }
 
     private func position() {

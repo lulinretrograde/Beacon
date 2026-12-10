@@ -34,6 +34,11 @@ public struct Config: Equatable, Sendable {
         public var rankByUsage: Bool
     }
 
+    public struct Dictation: Equatable, Sendable {
+        /// nil turns dictation off.
+        public var hotkey: KeyCombo?
+    }
+
     public struct Appearance: Equatable, Sendable {
         public var width: Double
         public var height: Double
@@ -68,6 +73,7 @@ public struct Config: Equatable, Sendable {
     public var launchAtLogin: Bool
     public var closeOnFocusLoss: Bool
     public var search: Search
+    public var dictation: Dictation
     public var appearance: Appearance
     public var keybinds: Keybinds
 
@@ -98,6 +104,12 @@ public struct Config: Equatable, Sendable {
     max_depth = 2
     # List often and recently opened apps first.
     rank_by_usage = true
+
+    [dictation]
+    # Press to start talking, press again to insert the text: into Beacon's search field when it is
+    # open, otherwise into the app you are in. Escape cancels. Speech is turned into text on this Mac;
+    # the model (about 630 MB) is downloaded on first use. "" turns dictation off.
+    hotkey = "alt+shift+space"
 
     [appearance]
     # Raycast's default window: 750x474, centered, its top edge top_offset points below the screen top.
@@ -185,6 +197,8 @@ public struct Config: Equatable, Sendable {
             maxDepth: try get("search", "max_depth", \.int),
             rankByUsage: try get("search", "rank_by_usage", \.bool)
         )
+        let dictationKey = try get("dictation", "hotkey", \.string)
+        dictation = Dictation(hotkey: dictationKey.isEmpty ? nil : try KeyCombo(parsing: dictationKey))
         appearance = Appearance(
             width: try num("width"), height: try num("height"), topOffset: try num("top_offset"),
             rowHeight: try num("row_height"), padding: try num("padding"),

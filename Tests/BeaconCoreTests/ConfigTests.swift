@@ -23,6 +23,13 @@ struct ConfigTests {
         #expect(c.appearance.accent.a > 0.49 && c.appearance.accent.a < 0.51)
     }
 
+    @Test func dictationHotkey() throws {
+        #expect(Config.standard.dictation.hotkey?.description == "alt+shift+space")
+        #expect(try Config.parse("[dictation]\nhotkey = \"f5\"").dictation.hotkey?.description == "f5")
+        #expect(try Config.parse("[dictation]\nhotkey = \"\"").dictation.hotkey == nil)
+        #expect(throws: ConfigError.self) { try Config.parse("[dictation]\nhotkey = \"hyper+x\"") }
+    }
+
     @Test func unknownKeyIsAnError() {
         #expect(throws: ConfigError.self) { try Config.parse("[appearance]\nwidht = 900") }
     }
