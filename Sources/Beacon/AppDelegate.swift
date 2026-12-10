@@ -343,10 +343,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func setUpStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        let image = NSImage(systemSymbolName: "light.beacon.max", accessibilityDescription: "Beacon")
-            ?? NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: "Beacon")
-        image?.isTemplate = true
-        item.button?.image = image
+        item.button?.image = MenuBarIcon.image
 
         let menu = NSMenu()
         let open = NSMenuItem(title: "Open Beacon", action: #selector(openPanel), keyEquivalent: "")
