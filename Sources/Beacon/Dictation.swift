@@ -8,7 +8,12 @@ import Carbon.HIToolbox
 final class Dictation {
     private enum State { case idle, preparing, listening, transcribing }
 
-    var config: Config { didSet { aura.apply(config.effect) } }
+    var config: Config {
+        didSet {
+            aura.apply(config.effect)
+            if config.dictation.vocabulary != oldValue.dictation.vocabulary { prepareVocabulary() }
+        }
+    }
     private let panel: LauncherPanel
     private let transcriber = Transcriber()
     private let hud: DictationHUD
@@ -16,6 +21,7 @@ final class Dictation {
     private let aura: CursorAura
     private var state = State.idle
     private var key = HoldToTalk()
+    private var isDownloadingVocabulary = false
     var isActive: Bool { state != .idle }
     /// Runs whenever a dictation is over, however it ended.
     var onEnd: (() -> Void)?
@@ -58,6 +64,40 @@ final class Dictation {
         if startedInPanel, state == .listening || state == .transcribing || recorder != nil { cancel() }
     }
 
+    /// Downloads the small model for the vocabulary when there is one. Dictation works meanwhile, and
+    /// without it: then only the spelling is corrected.
+    func prepareVocabulary() {
+        guard config.dictation.hotkey != nil, !config.dictation.vocabulary.words.isEmpty, Transcriber.isDownloaded,
+              !VocabularyBooster.isDownloaded, !isDownloadingVocabulary else { return }
+        isDownloadingVocabulary = true
+        let progress: @Sendable (Double) -> Void = { [weak self] fraction in
+            Task { @MainActor in
+                guard let self, self.isDownloadingVocabulary, self.state == .idle else { return }
+                self.show("Downloading the model for your vocabulary… \(Int(fraction * 100))%", at: .screenBottom)
+            }
+        }
+        Task {
+            do {
+                try await VocabularyBooster.download(progress: progress)
+                isDownloadingVocabulary = false
+                if state == .idle { show("Your vocabulary is ready", at: .screenBottom, hideAfter: 3) }
+                loadVocabulary()
+            } catch {
+                isDownloadingVocabulary = false
+                NSLog("Beacon: vocabulary model: \(error)")
+                if state == .idle { show("Couldn't download the model for your vocabulary; names are only spelled your way", at: .screenBottom, hideAfter: 5) }
+            }
+        }
+    }
+
+    /// Done when a dictation starts, so that the model takes no memory before. Quick when nothing changed.
+    private func loadVocabulary() {
+        let words = config.dictation.vocabulary.words
+        Task { [transcriber] in
+            do { try await transcriber.booster.use(words) } catch { NSLog("Beacon: vocabulary model: \(error)") }
+        }
+    }
+
     private func prepare() {
         state = .preparing
         startedInPanel = panel.isKeyWindow
@@ -92,6 +132,7 @@ final class Dictation {
         becomeIdle()
         let key = config.dictation.hotkey.map { $0.glyphs.joined() + " to start" } ?? "ready"
         show("Dictation is ready: \(key)", at: .screenBottom, hideAfter: 5)
+        prepareVocabulary()
     }
 
     private func listen() async throws {
@@ -120,6 +161,7 @@ final class Dictation {
             show("No microphone called \"\(name)\" found, using another one", hideAfter: 4)
         }
         aura.show(.listening)
+        loadVocabulary()
         session = LiveSession()
         typer = nil
         if config.dictation.live, startedInPanel || TextInserter.isAllowed {

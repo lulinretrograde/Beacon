@@ -160,6 +160,8 @@ public struct Config: Equatable, Sendable {
     # Leave out words like "um". Edit the list with the command "Beacon Filler Words".
     remove_fillers = true
     # Names and terms to spell your way: ["SwiftUI", "Raymarch"] turns "swift ui" and "ray march" into these.
+    # Words that only sound like one of them are corrected too, unless they are real words. That takes
+    # another model (about 100 MB), downloaded when you add the first one.
     vocabulary = []
     # Write numbers as digits, in English and German: 250 instead of "two hundred and fifty". They stay
     # words where digits would look odd, as in "no one" or "two thirds". false = as the model hears them.

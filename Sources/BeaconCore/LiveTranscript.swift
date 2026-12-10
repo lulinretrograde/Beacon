@@ -187,6 +187,8 @@ public struct LiveTranscript: Sendable {
                 .max { (agreeing($0), -distance($0)) < (agreeing($1), -distance($1)) }
             guard let best else { continue }
             var next = min(best + 1 + changed, words.count)
+            // Two words may have become a single name: "Zef Erix" is now "Zephyrix", and what follows is new.
+            if changed == 2, next == best + 3, vocabulary.contains(cores[best + 1]), words[next - 1].start >= lastWord.end { next -= 1 }
             // One word may have become two: "Remarch" is now "Ray March", and the second was spoken then, too.
             while changed > 0, next < words.count, (words[next].start + words[next].end) / 2 < lastWord.end { next += 1 }
             return next

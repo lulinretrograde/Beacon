@@ -41,6 +41,8 @@ public struct Vocabulary: Equatable, Sendable {
         }
     }
 
+    func contains(_ word: String) -> Bool { entries.contains { $0.key == Self.key(word) } }
+
     /// The entry that `tokens` begin with. `final` means that nothing follows the last token.
     func match(_ tokens: ArraySlice<SpokenText.Token>, startsSentence: Bool = false, final: Bool) -> Match {
         guard let first = tokens.first else { return .none }

@@ -70,6 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             takeSnapshot(snapshotPath)
             return
         }
+        dictation.prepareVocabulary()
         if showOnLaunch { panel.present() }
         warnIfSpotlightHoldsHotKey { [weak self] in self?.history.offerPassword() }
     }

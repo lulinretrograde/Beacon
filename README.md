@@ -49,6 +49,9 @@ which is saved in `~/.config/beacon/filler-words.txt`.
 
 Names and terms come out the way you write them when you list them under `[dictation]`: with
 `vocabulary = ["SwiftUI", "Raymarch"]`, "swift ui" becomes SwiftUI and "ray march" Raymarch.
+Misheard names are corrected as well: with "Torvanix" in the list, "Torvenik" becomes Torvanix. Real words stay, so a name
+that is heard as one, like "Tavern" for "Tavren", does too. This needs a second model (about 100 MB, NVIDIA's Parakeet CTC
+110M), which is downloaded when you add the first word.
 
 Numbers are written as digits, in English and German: "two hundred and fifty" is 250, "dreiundzwanzigster Dezember" is
 23. Dezember. They stay words where digits would look odd, as in "no one", "two thirds" or "ein bis zwei Tage".
