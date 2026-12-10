@@ -25,6 +25,7 @@ final class FillerWordsWindow: NSObject, NSTokenFieldDelegate {
         field.completionDelay = .infinity
         field.cell?.wraps = true
         field.cell?.isScrollable = false
+        field.lineBreakMode = .byWordWrapping
         let reset = NSButton(title: "Restore Defaults", target: self, action: #selector(restoreDefaults))
         let done = NSButton(title: "Done", target: self, action: #selector(close))
 
@@ -40,6 +41,8 @@ final class FillerWordsWindow: NSObject, NSTokenFieldDelegate {
             field.topAnchor.constraint(equalTo: info.bottomAnchor, constant: 12),
             field.leadingAnchor.constraint(equalTo: info.leadingAnchor),
             field.trailingAnchor.constraint(equalTo: info.trailingAnchor),
+            field.heightAnchor.constraint(equalToConstant: 96),
+            content.widthAnchor.constraint(equalToConstant: 420),
             field.bottomAnchor.constraint(equalTo: done.topAnchor, constant: -12),
             reset.leadingAnchor.constraint(equalTo: info.leadingAnchor),
             reset.centerYAnchor.constraint(equalTo: done.centerYAnchor),
@@ -47,7 +50,7 @@ final class FillerWordsWindow: NSObject, NSTokenFieldDelegate {
             done.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -16),
         ])
         window.contentView = content
-        window.setContentSize(NSSize(width: 420, height: 230))
+        window.setContentSize(content.fittingSize)
     }
 
     func show() {
