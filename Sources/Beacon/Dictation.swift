@@ -16,8 +16,9 @@ final class Dictation {
     }
     private let panel: LauncherPanel
     private let transcriber = Transcriber()
-    private let hud: DictationHUD
-    private let history: DictationHistory
+    private let hud = DictationHUD()
+    /// What was dictated last, only in memory.
+    private var last: String?
     private let aura: CursorAura
     private var state = State.idle
     private var key = HoldToTalk()
@@ -36,10 +37,8 @@ final class Dictation {
     private var session = LiveSession()
     private var typer: LiveTyper?
 
-    init(panel: LauncherPanel, hud: DictationHUD, history: DictationHistory, config: Config) {
+    init(panel: LauncherPanel, config: Config) {
         self.panel = panel
-        self.hud = hud
-        self.history = history
         self.config = config
         aura = CursorAura(config.effect)
     }
@@ -212,7 +211,6 @@ final class Dictation {
                                           vocabulary: config.dictation.vocabulary, digits: config.dictation.digits, final: true)
         await TextInserter.modifiersReleased()
         guard !Task.isCancelled else { return }
-        let seconds = Double(recorder.recorded().count) / Recorder.sampleRate
         let typer = typer, whole = session.transcript.text, inPanel = startedInPanel
         end(whole.isEmpty ? .failed : .done)
         guard !whole.isEmpty else { return show("Didn't hear anything", hideAfter: 2) }
@@ -221,7 +219,7 @@ final class Dictation {
             let added = DictatedText.searchQuery(from: text)
             if !added.isEmpty { panel.insert((text.hasPrefix(" ") ? " " : "") + added) }
         } else if let typer {
-            remember(whole, seconds: seconds)
+            remember(whole)
             typer.type(text + (config.dictation.trailingSpace ? " " : ""))
             if !typer.waiting.isEmpty {
                 TextInserter.copy(typer.waiting.trimmingCharacters(in: .whitespaces))
@@ -230,10 +228,18 @@ final class Dictation {
         }
     }
 
-    /// Not for passwords, which no one should dictate, but a password field may be in front.
-    private func remember(_ text: String, seconds: Double) {
-        guard !IsSecureEventInputEnabled() else { return }
-        do { try history.add(DictationEntry(text, seconds: seconds)) } catch { NSLog("Beacon: dictation history: \(error.localizedDescription)") }
+    /// Not when a password field is in front.
+    private func remember(_ text: String) { if !IsSecureEventInputEnabled() { last = text } }
+
+    /// Inserts the last dictation again, in case it went to the wrong place.
+    func insertLast() {
+        guard let last else { return show("Nothing dictated since Beacon started", hideAfter: 3) }
+        Task {
+            await TextInserter.modifiersReleased()
+            // The app in front needs a moment to get its focus back from Beacon.
+            try? await Task.sleep(for: .milliseconds(120))
+            if !TextInserter.insert(last + (config.dictation.trailingSpace ? " " : "")) { show(TextInserter.notAllowed, hideAfter: 6) }
+        }
     }
 
     private func finish() {
@@ -258,7 +264,7 @@ final class Dictation {
                 await TextInserter.modifiersReleased()
                 guard !Task.isCancelled else { return }
                 end(text.isEmpty ? .failed : .done)
-                deliver(text, seconds: Double(samples.count) / Recorder.sampleRate)
+                deliver(text)
             } catch {
                 guard !Task.isCancelled else { return }
                 fail(error.localizedDescription)
@@ -266,13 +272,13 @@ final class Dictation {
         }
     }
 
-    private func deliver(_ text: String, seconds: Double) {
+    private func deliver(_ text: String) {
         guard !text.isEmpty else { return show("Didn't hear anything", hideAfter: 2) }
         if startedInPanel || panel.isKeyWindow {
             return panel.insert(DictatedText.searchQuery(from: text))
         }
         // First, so that it isn't lost when inserting goes wrong.
-        remember(text, seconds: seconds)
+        remember(text)
         if !TextInserter.insert(text + (config.dictation.trailingSpace ? " " : "")) { show(TextInserter.notAllowed, hideAfter: 6) }
     }
 

@@ -49,7 +49,7 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate {
     private var notice: String?
 
     /// What can be wrong at the same time; the footer shows the first.
-    enum Problem: CaseIterable { case config, hotKey, dictationHotKey, pasteLastHotKey, appHotKeys }
+    enum Problem: CaseIterable { case config, hotKey, dictationHotKey, appHotKeys }
 
     /// The search field's editor with macOS typing aids off; each of them would pop a window of its
     /// own over a borderless panel.

@@ -101,13 +101,8 @@ Numbers are written as digits, in English and German: "two hundred and fifty" is
 23. Dezember. They stay words where digits would look odd, as in "no one", "two thirds" or "ein bis zwei Tage".
 `digits = false` leaves them as the model hears them.
 
-"Paste Last Dictation" inserts what you dictated last once more, if it went to the wrong place; `paste_last` under
-`[dictation]` gives it a shortcut. Beacon keeps the last 100 dictations, apart from searches and password fields, in
-`~/Library/Application Support/Beacon/dictations.jsonl`, encrypted with a password you set on the first start or with
-"Set History Password". Dictating and pasting the last one never ask for it. After a restart, "Unlock Dictation History" asks once and brings the
-last one from before back. The password can't be recovered;
-"Clear Dictation History" starts again. Without a password nothing is written, and dictations are forgotten when Beacon
-quits. `history = 0` keeps none and deletes those that were kept.
+If a dictation went to the wrong place, type "last dictation" in Beacon: ↩ inserts it again. Beacon remembers only the
+last one, and only until it quits; dictated text is never written to disk.
 
 Speech is recognized on your Mac by [Parakeet Ultra](https://huggingface.co/moondream/parakeet-ultra), Moondream's
 further training of NVIDIA's [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) (CC BY 4.0),

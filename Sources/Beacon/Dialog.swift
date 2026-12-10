@@ -221,7 +221,7 @@ final class DialogPanel: NSPanel {
 
     override func cancelOperation(_ sender: Any?) { press(onEscape) }
 
-    /// Beacon has no Edit menu, which is where these normally come from; a password may be pasted.
+    /// Beacon has no Edit menu, which is where these normally come from.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if super.performKeyEquivalent(with: event) { return true }
         let actions: [String: Selector] = ["v": #selector(NSText.paste(_:)), "c": #selector(NSText.copy(_:)),

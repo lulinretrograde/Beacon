@@ -6,10 +6,7 @@ import BeaconCore
 enum Command: String, CaseIterable {
     case fillerWords = "Beacon Filler Words"
     case config = "Beacon Config"
-    case pasteLast = "Paste Last Dictation"
-    case unlockHistory = "Unlock Dictation History"
-    case historyPassword = "Set History Password"
-    case clearHistory = "Clear Dictation History"
+    case lastDictation = "Last Dictation"
     case allowPasting = "Allow Pasting for Beacon"
     case reload = "Reload Beacon"
     case quit = "Quit Beacon"
@@ -27,10 +24,7 @@ enum Command: String, CaseIterable {
         switch self {
         case .fillerWords: "text.badge.minus"
         case .config: "gearshape"
-        case .pasteLast: "doc.on.clipboard"
-        case .unlockHistory: "lock.open"
-        case .historyPassword: "key"
-        case .clearHistory: "trash"
+        case .lastDictation: "text.quote"
         case .allowPasting: "hand.raised"
         case .reload: "arrow.clockwise"
         case .quit: "power"
