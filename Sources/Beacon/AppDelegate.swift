@@ -34,7 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let error = loadConfig()
 
         panel = LauncherPanel(config: config, catalog: catalog, icons: icons)
-        panel.onLaunch = { [weak self] app in self?.launch(app) }
+        panel.onLaunch = { [weak self] entry in self?.launch(entry) }
         panel.onReveal = { app in NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: app.path)]) }
         panel.onOpenConfig = { [weak self] in self?.openConfig() }
         panel.showError(error)
@@ -43,7 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         catalog.onChange = { [weak self] in
             guard let self else { return }
-            self.icons.preload(self.catalog.apps.map(\.path))
+            self.icons.preload(self.catalog.apps)
             self.panel.reload(keepSelection: true)
         }
         catalog.apply(config.search)
@@ -84,9 +84,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Launching
 
-    private func launch(_ app: AppItem) {
-        catalog.recordLaunch(app)
-        if let command = Command(app) { return run(command) }
+    private func launch(_ entry: Entry) {
+        catalog.recordLaunch(entry)
+        switch entry {
+        case .app(let app): open(app)
+        case .command(let id, _): if let command = Command(id: id) { run(command) }
+        }
+    }
+
+    private func open(_ app: AppItem) {
         let cfg = NSWorkspace.OpenConfiguration()
         cfg.activates = true
         NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: app.path), configuration: cfg) { [weak self] _, error in

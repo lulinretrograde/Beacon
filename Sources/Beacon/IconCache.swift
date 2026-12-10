@@ -1,4 +1,5 @@
 import AppKit
+import BeaconCore
 
 /// App icons rendered once at row size and kept as bitmaps, so scrolling never decodes an .icns.
 final class IconCache: @unchecked Sendable {
@@ -15,42 +16,47 @@ final class IconCache: @unchecked Sendable {
         images.removeAll()
     }
 
-    func icon(for path: String) -> CGImage? {
+    func icon(for entry: Entry) -> CGImage? {
+        let key = Self.key(entry)
         lock.lock()
-        if let hit = images[path] { lock.unlock(); return hit }
+        if let hit = images[key] { lock.unlock(); return hit }
         let px = pixels
         lock.unlock()
-        guard let image = Self.render(path, px) else { return nil }
-        store(image, path, px)
+        guard let image = Self.render(entry, px) else { return nil }
+        store(image, key, px)
         return image
     }
 
     /// Renders icons in the background so the first open is already warm.
-    func preload(_ paths: [String]) {
+    func preload(_ apps: [AppItem]) {
         queue.async { [self] in
-            for path in paths {
+            for entry in apps.map(Entry.app) {
+                let key = Self.key(entry)
                 lock.lock()
-                let px = pixels, done = images[path] != nil
+                let px = pixels, done = images[key] != nil
                 lock.unlock()
-                guard !done, let image = Self.render(path, px) else { continue }
-                store(image, path, px)
+                guard !done, let image = Self.render(entry, px) else { continue }
+                store(image, key, px)
             }
         }
     }
 
-    private func store(_ image: CGImage, _ path: String, _ px: Int) {
+    private func store(_ image: CGImage, _ key: String, _ px: Int) {
         lock.lock(); defer { lock.unlock() }
-        if px == pixels { images[path] = image }
+        if px == pixels { images[key] = image }
     }
 
-    private static func symbol(_ command: Command) -> NSImage? {
-        NSImage(systemSymbolName: command.symbol, accessibilityDescription: nil)?
+    /// Entries with the same symbol share its image.
+    private static func key(_ entry: Entry) -> String { entry.symbol.map { "symbol:" + $0 } ?? entry.id }
+
+    private static func image(_ symbol: String) -> NSImage? {
+        NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 64, weight: .regular).applying(.init(paletteColors: [.systemGray])))
     }
 
-    private static func render(_ path: String, _ px: Int) -> CGImage? {
-        guard px > 0 else { return nil }
-        let icon = Command(path: path).flatMap(symbol) ?? NSWorkspace.shared.icon(forFile: path)
+    private static func render(_ entry: Entry, _ px: Int) -> CGImage? {
+        guard px > 0, let icon = entry.app.map({ NSWorkspace.shared.icon(forFile: $0.path) }) ?? entry.symbol.flatMap(image)
+        else { return nil }
         guard let ctx = CGContext(data: nil, width: px, height: px, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }

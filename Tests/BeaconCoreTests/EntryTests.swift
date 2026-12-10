@@ -1,0 +1,31 @@
+import Foundation
+import Testing
+@testable import BeaconCore
+
+struct EntryTests {
+    let safari = Entry.app(AppItem(name: "Safari", path: "/Applications/Safari.app"))
+    let notes = Entry.app(AppItem(name: "Notes", path: "/System/Applications/Notes.app"))
+    let quit = Entry.command(id: "beacon-command:Quit Beacon", name: "Quit Beacon")
+
+    @Test func idsAreTheOnesUsageWasSavedUnder() {
+        #expect(safari.id == "/Applications/Safari.app")
+        #expect(quit.id == "beacon-command:Quit Beacon")
+        #expect(safari.isApp && !quit.isApp)
+    }
+
+    @Test func kindsHasEveryLabel() {
+        for entry in [safari, quit] { #expect(Entry.kinds.contains(entry.kind)) }
+    }
+
+    @Test func anOldUsageFileStillRanks() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("usage-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let now = ISO8601DateFormatter().string(from: Date())
+        try Data("""
+        {"entries":{"/System/Applications/Notes.app":{"score":3,"updated":"\(now)"},
+        "beacon-command:Quit Beacon":{"score":1,"updated":"\(now)"}}}
+        """.utf8).write(to: file)
+        let usage = UsageRanker.load(from: file)
+        #expect(usage.ordered([safari, quit, notes], key: \.id) == [notes, quit, safari])
+    }
+}
