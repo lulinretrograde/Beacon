@@ -1,0 +1,239 @@
+import AppKit
+import BeaconCore
+import ServiceManagement
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let showOnLaunch: Bool
+    private let snapshotPath: String?
+    private var config = Config.standard
+    private var configText: String?
+    private let catalog = AppCatalog()
+    private let icons = IconCache()
+    private var panel: LauncherPanel!
+    private var hotKey: HotKey?
+    private var statusItem: NSStatusItem?
+    private var openItem: NSMenuItem?
+    private var configWatcher: FileWatcher?
+    private var appWatcher: FileWatcher?
+
+    init(showOnLaunch: Bool, snapshotPath: String?) {
+        self.showOnLaunch = showOnLaunch
+        self.snapshotPath = snapshotPath
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        if snapshotPath == nil, quitIfAlreadyRunning() { return }
+        let error = loadConfig()
+
+        panel = LauncherPanel(config: config, catalog: catalog, icons: icons)
+        panel.onLaunch = { [weak self] app in self?.launch(app) }
+        panel.onReveal = { app in NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: app.path)]) }
+        panel.onOpenConfig = { [weak self] in self?.openConfig() }
+        panel.showError(error)
+
+        catalog.onChange = { [weak self] in
+            guard let self else { return }
+            self.icons.preload(self.catalog.apps.map(\.path))
+            self.panel.reload(keepSelection: true)
+        }
+        catalog.rankByUsage = config.search.rankByUsage
+        catalog.rescan(roots: config.search.paths, maxDepth: config.search.maxDepth)
+
+        setUpStatusItem()
+        registerHotKey()
+        watchConfig()
+        watchApps()
+        applyLoginItem()
+
+        if let snapshotPath {
+            takeSnapshot(snapshotPath)
+            return
+        }
+        if showOnLaunch { panel.present() }
+        warnIfSpotlightHoldsHotKey()
+    }
+
+    /// Waits for the app scan and icons, renders the panel to a PNG and quits.
+    private func takeSnapshot(_ path: String) {
+        panel.present()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            MainActor.assumeIsolated {
+                self.panel.reload(keepSelection: false)
+                do {
+                    try self.panel.snapshot(to: URL(fileURLWithPath: path),
+                                            query: ProcessInfo.processInfo.environment["BEACON_SNAPSHOT_QUERY"] ?? "")
+                    print("wrote \(path)")
+                    exit(0)
+                } catch {
+                    FileHandle.standardError.write(Data("snapshot failed: \(error)\n".utf8))
+                    exit(1)
+                }
+            }
+        }
+    }
+
+    // MARK: Launching
+
+    private func launch(_ app: AppItem) {
+        catalog.recordLaunch(app)
+        let cfg = NSWorkspace.OpenConfiguration()
+        cfg.activates = true
+        NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: app.path), configuration: cfg) { _, error in
+            guard let error else { return }
+            DispatchQueue.main.async {
+                let alert = NSAlert()
+                alert.messageText = "Couldn't open \(app.name)"
+                alert.informativeText = error.localizedDescription
+                NSApp.activate(ignoringOtherApps: true)
+                alert.runModal()
+            }
+        }
+    }
+
+    /// Only one Beacon at a time: a second copy started from the bundle leaves.
+    private func quitIfAlreadyRunning() -> Bool {
+        guard let id = Bundle.main.bundleIdentifier else { return false }
+        let others = NSRunningApplication.runningApplications(withBundleIdentifier: id)
+            .filter { $0 != NSRunningApplication.current }
+        guard !others.isEmpty else { return false }
+        NSApp.terminate(nil)
+        return true
+    }
+
+    // MARK: Config
+
+    /// Loads the config file; on an error keeps the config in use and returns the message.
+    @discardableResult
+    private func loadConfig() -> String? {
+        do {
+            let url = try ConfigLocation.ensureExists()
+            let text = try String(contentsOf: url, encoding: .utf8)
+            configText = text
+            config = try Config.parse(text)
+            return nil
+        } catch {
+            return "config: \(error)"
+        }
+    }
+
+    private func reloadConfig() {
+        let text = try? String(contentsOf: ConfigLocation.file, encoding: .utf8)
+        guard text != configText else { return }
+        let old = config
+        let error = loadConfig()
+        panel.showError(error)
+        guard error == nil else { return }
+        if config.hotkey != old.hotkey { registerHotKey() }
+        if config.search != old.search {
+            catalog.rankByUsage = config.search.rankByUsage
+            catalog.rescan(roots: config.search.paths, maxDepth: config.search.maxDepth)
+            watchApps()
+        }
+        if config.launchAtLogin != old.launchAtLogin { applyLoginItem() }
+        if config != old { panel.apply(config: config) }
+        updateMenu()
+    }
+
+    private func watchConfig() {
+        configWatcher = FileWatcher(paths: [ConfigLocation.directory.path], latency: 0.15, fileLevel: true) { [weak self] in
+            MainActor.assumeIsolated { self?.reloadConfig() }
+        }
+    }
+
+    private func watchApps() {
+        appWatcher = FileWatcher(paths: config.search.paths, latency: 2) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.catalog.rescan(roots: self.config.search.paths, maxDepth: self.config.search.maxDepth)
+            }
+        }
+    }
+
+    @objc private func openConfig() {
+        guard let url = try? ConfigLocation.ensureExists() else { return }
+        if NSWorkspace.shared.urlForApplication(toOpen: url) != nil {
+            NSWorkspace.shared.open(url)
+        } else if let textEdit = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.TextEdit") {
+            NSWorkspace.shared.open([url], withApplicationAt: textEdit, configuration: NSWorkspace.OpenConfiguration())
+        }
+    }
+
+    @objc private func reloadEverything() {
+        configText = nil
+        reloadConfig()
+        registerHotKey()
+        catalog.rescan(roots: config.search.paths, maxDepth: config.search.maxDepth)
+    }
+
+    // MARK: Hotkey
+
+    private func registerHotKey() {
+        hotKey?.unregister()
+        hotKey = HotKey(config.hotkey) { [weak self] in self?.panel.toggle() }
+        if hotKey == nil { panel.showError("couldn't register the hotkey \(config.hotkey): another app uses it") }
+        updateMenu()
+    }
+
+    private func warnIfSpotlightHoldsHotKey() {
+        guard config.hotkey.keyCode == 49, config.hotkey.modifiers == [.command], HotKey.spotlightOwnsCmdSpace() else { return }
+        let alert = NSAlert()
+        alert.messageText = "Spotlight is using ⌘Space"
+        alert.informativeText = """
+        To open Beacon with ⌘Space, turn off "Show Spotlight search" in System Settings › Keyboard › \
+        Keyboard Shortcuts… › Spotlight. Beacon picks it up right away. Until then, open Beacon from its menu bar icon, \
+        or set another hotkey in the config.
+        """
+        alert.addButton(withTitle: "Open Keyboard Settings")
+        alert.addButton(withTitle: "Not Now")
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn,
+           let url = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    // MARK: Menu bar
+
+    private func setUpStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        let image = NSImage(systemSymbolName: "light.beacon.max", accessibilityDescription: "Beacon")
+            ?? NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: "Beacon")
+        image?.isTemplate = true
+        item.button?.image = image
+
+        let menu = NSMenu()
+        let open = NSMenuItem(title: "Open Beacon", action: #selector(openPanel), keyEquivalent: "")
+        menu.addItem(open)
+        openItem = open
+        menu.addItem(.separator())
+        menu.addItem(NSMenuItem(title: "Edit Config…", action: #selector(openConfig), keyEquivalent: ","))
+        menu.addItem(NSMenuItem(title: "Reload", action: #selector(reloadEverything), keyEquivalent: "r"))
+        menu.addItem(.separator())
+        menu.addItem(NSMenuItem(title: "Quit Beacon", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        for i in menu.items where i.action != #selector(NSApplication.terminate(_:)) { i.target = self }
+        item.menu = menu
+        statusItem = item
+        updateMenu()
+    }
+
+    private func updateMenu() {
+        openItem?.title = "Open Beacon    \(config.hotkey.glyphs.joined())"
+    }
+
+    @objc private func openPanel() { panel.present() }
+
+    // MARK: Login item
+
+    private func applyLoginItem() {
+        // Only an installed app bundle can be a login item; `swift run` builds are skipped.
+        guard Bundle.main.bundleURL.pathExtension == "app" else { return }
+        let service = SMAppService.mainApp
+        do {
+            if config.launchAtLogin, service.status != .enabled { try service.register() }
+            if !config.launchAtLogin, service.status == .enabled { try service.unregister() }
+        } catch {
+            NSLog("Beacon: login item: \(error)")
+        }
+    }
+}
