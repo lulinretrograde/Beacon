@@ -46,6 +46,9 @@ public struct Config: Equatable, Sendable {
         public var vocabulary: Vocabulary
         public var digits: Bool
         public var trailingSpace: Bool
+        /// How many dictations to keep.
+        public var history: Int
+        public var pasteLast: KeyCombo?
     }
 
     /// The time spell around the mouse pointer.
@@ -163,6 +166,12 @@ public struct Config: Equatable, Sendable {
     digits = true
     # End with a space, so that the next dictation can follow on directly.
     trailing_space = false
+    # How many dictations to keep, encrypted and only on this Mac. 0 = keep none and delete what was kept.
+    # Until you set a password with the command "Set History Password", they are only kept until Beacon quits.
+    history = 100
+    # A shortcut that inserts the last dictation again, such as "ctrl+alt+v". "" = none; the command
+    # "Paste Last Dictation" does the same.
+    paste_last = ""
 
     # The time spell around the mouse pointer while you dictate.
     [effect]
@@ -269,6 +278,7 @@ public struct Config: Equatable, Sendable {
             commands: try get("search", "commands", \.bool)
         )
         let dictationKey = try get("dictation", "hotkey", \.string)
+        let pasteKey = try get("dictation", "paste_last", \.string)
         dictation = Dictation(
             hotkey: dictationKey.isEmpty ? nil : try KeyCombo(parsing: dictationKey),
             hold: try get("dictation", "hold", \.bool),
@@ -277,8 +287,11 @@ public struct Config: Equatable, Sendable {
             removeFillers: try get("dictation", "remove_fillers", \.bool),
             vocabulary: Vocabulary(try strings("dictation", "vocabulary")),
             digits: try get("dictation", "digits", \.bool),
-            trailingSpace: try get("dictation", "trailing_space", \.bool)
+            trailingSpace: try get("dictation", "trailing_space", \.bool),
+            history: try get("dictation", "history", \.int),
+            pasteLast: pasteKey.isEmpty ? nil : try KeyCombo(parsing: pasteKey)
         )
+        guard (0...10_000).contains(dictation.history) else { throw ConfigError("'dictation.history' goes from 0 to 10000") }
         effect = Effect(
             enabled: try get("effect", "enabled", \.bool), color: try RGBA(hex: try get("effect", "color", \.string)),
             size: try get("effect", "size", \.double), speed: try get("effect", "speed", \.double),
@@ -323,10 +336,11 @@ public enum ConfigLocation {
 
     public static var fillerWordsFile: URL { directory.appendingPathComponent("filler-words.txt") }
 
-    public static var usageFile: URL {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return support.appendingPathComponent("Beacon/usage.json")
+    public static var supportDirectory: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Beacon", isDirectory: true)
     }
+
+    public static var usageFile: URL { supportDirectory.appendingPathComponent("usage.json") }
 
     /// Creates the config with every default, documented, when there is none yet.
     @discardableResult

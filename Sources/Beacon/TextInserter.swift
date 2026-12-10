@@ -17,6 +17,19 @@ enum TextInserter {
         }
     }
 
+    /// What to say after `insert` returned false.
+    static let notAllowed = "Copied, press ⌘V. To have it typed for you, open Beacon and run \"Allow Pasting\""
+
+    /// Waits until no shortcut is held down any more; it would turn inserted text into other shortcuts.
+    static func modifiersReleased() async {
+        for _ in 0..<50 where !NSEvent.modifierFlags.intersection([.command, .option, .control]).isEmpty {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    /// What was on the clipboard before the latest insert, until it is back there.
+    private static var replaced: (items: [NSPasteboardItem], changeCount: Int)?
+
     static func copy(_ text: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
@@ -30,7 +43,8 @@ enum TextInserter {
             return false
         }
 
-        let saved = (board.pasteboardItems ?? []).map { item in
+        // Right after another insert its text is still there, and not what should come back.
+        let saved = replaced?.changeCount == board.changeCount ? replaced!.items : (board.pasteboardItems ?? []).map { item in
             let copy = NSPasteboardItem()
             for type in item.types { if let data = item.data(forType: type) { copy.setData(data, forType: type) } }
             return copy
@@ -42,6 +56,7 @@ enum TextInserter {
         board.clearContents()
         board.writeObjects([item])
         let ours = board.changeCount
+        replaced = (saved, ours)
 
         let source = CGEventSource(stateID: .privateState)
         for down in [true, false] {
@@ -52,6 +67,8 @@ enum TextInserter {
 
         // Apps read the clipboard some time after the key press.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            guard replaced?.changeCount == ours else { return } // a later insert takes care of it
+            replaced = nil
             guard board.changeCount == ours else { return }
             board.clearContents()
             if !saved.isEmpty { board.writeObjects(saved) }

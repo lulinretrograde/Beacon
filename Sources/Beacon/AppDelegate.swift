@@ -19,6 +19,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var allowPastingItem: NSMenuItem?
     private lazy var fillerWordsWindow = FillerWordsWindow()
     private var dictation: Dictation!
+    private var history: HistoryControl!
+    private var pasteLastHotKey: HotKey?
     private var dictationHotKey: HotKey?
     /// The shortcut changed during a dictation; registering it again would lose the release of a held key.
     private var dictationHotKeyIsOutdated = false
@@ -40,7 +42,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.onReveal = { app in NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: app.path)]) }
         panel.onOpenConfig = { [weak self] in self?.openConfig() }
         panel.showError(error)
-        dictation = Dictation(panel: panel, config: config)
+        let hud = DictationHUD()
+        history = HistoryControl(panel: panel, hud: hud, config: config)
+        dictation = Dictation(panel: panel, hud: hud, history: history.history, config: config)
         panel.onDismiss = { [weak self] in self?.dictation.panelDismissed() }
         dictation.onEnd = { [weak self] in
             guard let self, self.dictationHotKeyIsOutdated else { return }
@@ -57,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         applyStatusItem()
         registerHotKey()
         registerDictationHotKey()
+        registerPasteLastHotKey()
         watchConfig()
         watchApps()
         applyLoginItem()
@@ -66,7 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         if showOnLaunch { panel.present() }
-        warnIfSpotlightHoldsHotKey()
+        warnIfSpotlightHoldsHotKey { [weak self] in self?.history.offerPassword() }
     }
 
     /// Waits for the app scan and icons, renders the panel to a PNG and quits.
@@ -110,6 +115,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch command {
         case .fillerWords: editFillerWords()
         case .config: openConfig()
+        case .pasteLast: history.pasteLast()
+        case .unlockHistory: history.unlock()
+        case .historyPassword: history.setPassword()
+        case .clearHistory: history.clear()
         case .allowPasting: allowPasting()
         case .reload: reloadEverything()
         case .quit: NSApp.terminate(nil)
@@ -177,6 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard error == nil else { return }
         if config.hotkey != old.hotkey { registerHotKey() }
         if config.dictation.hotkey != old.dictation.hotkey { registerDictationHotKey() }
+        if config.dictation.pasteLast != old.dictation.pasteLast { registerPasteLastHotKey() }
         if config.showMenuBarIcon != old.showMenuBarIcon { applyStatusItem() }
         if config.search != old.search {
             catalog.apply(config.search)
@@ -186,6 +196,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if config != old {
             panel.apply(config: config)
             dictation.config = config
+            history.config = config
+            if old.dictation.history == 0 { history.offerPassword() }
         }
         updateMenu()
     }
@@ -219,6 +231,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         reloadConfig()
         registerHotKey()
         registerDictationHotKey()
+        registerPasteLastHotKey()
         catalog.apply(config.search)
     }
 
@@ -244,8 +257,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updateMenu()
     }
 
-    private func warnIfSpotlightHoldsHotKey() {
-        guard config.hotkey.keyCode == 49, config.hotkey.modifiers == [.command], HotKey.spotlightOwnsCmdSpace() else { return }
+    private func registerPasteLastHotKey() {
+        pasteLastHotKey?.unregister()
+        pasteLastHotKey = nil
+        guard let combo = config.dictation.pasteLast else { return }
+        pasteLastHotKey = HotKey(combo) { [weak self] in self?.history.pasteLast() }
+        if pasteLastHotKey == nil { panel.showError("couldn't register the paste_last shortcut \(combo): it is already in use") }
+    }
+
+    /// `next` runs when there is no need to, or once it is answered.
+    private func warnIfSpotlightHoldsHotKey(then next: @escaping () -> Void) {
+        guard config.hotkey.keyCode == 49, config.hotkey.modifiers == [.command], HotKey.spotlightOwnsCmdSpace() else { return next() }
         SpellPanel.alert("Spotlight is using ⌘Space", """
         To open Beacon with ⌘Space, turn off "Show Spotlight search" in System Settings › Keyboard › \
         Keyboard Shortcuts… › Spotlight. Beacon picks it up right away. Until then, open Beacon from its menu bar icon, \
@@ -255,7 +277,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard let url = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension") else { return }
                 NSWorkspace.shared.open(url)
             },
-            .init(title: "Not Now"),
+            .init(title: "Not Now", run: next),
         ])
     }
 

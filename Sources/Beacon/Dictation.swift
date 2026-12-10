@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 import BeaconCore
+import Carbon.HIToolbox
 
 /// Hotkey, talk, hotkey, or talk while holding it: the words land in Beacon's search field when it is open, or else in the app in front.
 @MainActor
@@ -10,7 +11,8 @@ final class Dictation {
     var config: Config { didSet { aura.apply(config.effect) } }
     private let panel: LauncherPanel
     private let transcriber = Transcriber()
-    private let hud = DictationHUD()
+    private let hud: DictationHUD
+    private let history: DictationHistory
     private let aura: CursorAura
     private var state = State.idle
     private var key = HoldToTalk()
@@ -28,8 +30,10 @@ final class Dictation {
     private var session = LiveSession()
     private var typer: LiveTyper?
 
-    init(panel: LauncherPanel, config: Config) {
+    init(panel: LauncherPanel, hud: DictationHUD, history: DictationHistory, config: Config) {
         self.panel = panel
+        self.hud = hud
+        self.history = history
         self.config = config
         aura = CursorAura(config.effect)
     }
@@ -163,8 +167,9 @@ final class Dictation {
         var session = session
         let text = try await session.step(recorder.recorded(from: session.offset), transcriber: transcriber, fillers: fillers,
                                           vocabulary: config.dictation.vocabulary, digits: config.dictation.digits, final: true)
-        await modifiersReleased()
+        await TextInserter.modifiersReleased()
         guard !Task.isCancelled else { return }
+        let seconds = Double(recorder.recorded().count) / Recorder.sampleRate
         let typer = typer, whole = session.transcript.text, inPanel = startedInPanel
         end()
         guard !whole.isEmpty else { return show("Didn't hear anything", hideAfter: 2) }
@@ -173,6 +178,7 @@ final class Dictation {
             let added = DictatedText.searchQuery(from: text)
             if !added.isEmpty { panel.insert((text.hasPrefix(" ") ? " " : "") + added) }
         } else if let typer {
+            remember(whole, seconds: seconds)
             typer.type(text + (config.dictation.trailingSpace ? " " : ""))
             if !typer.waiting.isEmpty {
                 TextInserter.copy(typer.waiting.trimmingCharacters(in: .whitespaces))
@@ -181,11 +187,10 @@ final class Dictation {
         }
     }
 
-    /// The stop shortcut may still be held down, and would turn typed text into shortcuts.
-    private func modifiersReleased() async {
-        for _ in 0..<50 where !NSEvent.modifierFlags.intersection([.command, .option, .control]).isEmpty {
-            try? await Task.sleep(for: .milliseconds(20))
-        }
+    /// Not for passwords, which no one should dictate, but a password field may be in front.
+    private func remember(_ text: String, seconds: Double) {
+        guard !IsSecureEventInputEnabled() else { return }
+        do { try history.add(DictationEntry(text, seconds: seconds)) } catch { NSLog("Beacon: dictation history: \(error.localizedDescription)") }
     }
 
     private func finish() {
@@ -207,10 +212,10 @@ final class Dictation {
                 }
                 // The model needs a moment of audio; anything shorter is an accidental press.
                 let text = samples.count < Int(Recorder.sampleRate * 0.3) ? "" : clean(try await transcriber.transcribe(samples))
-                await modifiersReleased()
+                await TextInserter.modifiersReleased()
                 guard !Task.isCancelled else { return }
                 end()
-                deliver(text)
+                deliver(text, seconds: Double(samples.count) / Recorder.sampleRate)
             } catch {
                 guard !Task.isCancelled else { return }
                 fail(error.localizedDescription)
@@ -218,13 +223,14 @@ final class Dictation {
         }
     }
 
-    private func deliver(_ text: String) {
+    private func deliver(_ text: String, seconds: Double) {
         guard !text.isEmpty else { return show("Didn't hear anything", hideAfter: 2) }
         if startedInPanel || panel.isKeyWindow {
-            panel.insert(DictatedText.searchQuery(from: text))
-        } else if !TextInserter.insert(text + (config.dictation.trailingSpace ? " " : "")) {
-            show("Copied, press ⌘V. To have it typed for you, open Beacon and run \"Allow Pasting\"", hideAfter: 6)
+            return panel.insert(DictatedText.searchQuery(from: text))
         }
+        // First, so that it isn't lost when inserting goes wrong.
+        remember(text, seconds: seconds)
+        if !TextInserter.insert(text + (config.dictation.trailingSpace ? " " : "")) { show(TextInserter.notAllowed, hideAfter: 6) }
     }
 
     private func cancel() {

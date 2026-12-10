@@ -48,6 +48,16 @@ struct ConfigTests {
         #expect(throws: ConfigError.self) { try Config.parse("[dictation]\nvocabulary = [1]") }
     }
 
+    @Test func history() throws {
+        #expect(Config.standard.dictation.history == 100)
+        #expect(Config.standard.dictation.pasteLast == nil)
+        let c = try Config.parse("[dictation]\nhistory = 0\npaste_last = \"ctrl+alt+v\"")
+        #expect(c.dictation.history == 0)
+        #expect(c.dictation.pasteLast?.description == "ctrl+alt+v")
+        #expect(throws: ConfigError.self) { try Config.parse("[dictation]\nhistory = -1") }
+        #expect(throws: ConfigError.self) { try Config.parse("[dictation]\npaste_last = \"v+\"") }
+    }
+
     @Test func newSettings() throws {
         let c = try Config.parse("show_menu_bar_icon = false\nopen_on = \"main\"\n[effect]\nsize = 2\ncolor = \"#ff8800\"")
         #expect(!c.showMenuBarIcon)

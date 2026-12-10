@@ -247,6 +247,16 @@ final class SpellPanel: NSPanel {
 
     override func cancelOperation(_ sender: Any?) { press(onEscape) }
 
+    /// Beacon has no Edit menu, which is where these normally come from; a password may be pasted.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if super.performKeyEquivalent(with: event) { return true }
+        let actions: [String: Selector] = ["v": #selector(NSText.paste(_:)), "c": #selector(NSText.copy(_:)),
+                                           "x": #selector(NSText.cut(_:)), "a": #selector(NSText.selectAll(_:))]
+        guard event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command,
+              let action = actions[event.charactersIgnoringModifiers ?? ""] else { return false }
+        return firstResponder?.tryToPerform(action, with: nil) ?? false
+    }
+
     private func press(_ action: Action?) {
         close()
         action?.run()
