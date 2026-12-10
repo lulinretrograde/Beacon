@@ -7,14 +7,19 @@ struct EntryTests {
     let notes = Entry.app(AppItem(name: "Notes", path: "/System/Applications/Notes.app"))
     let quit = Entry.command(id: "beacon-command:Quit Beacon", name: "Quit Beacon")
 
+
+    var script: Script { get throws { try Config.parse("[scripts.say]\nrun = \"x\"").scripts[0] } }
+
     @Test func idsAreTheOnesUsageWasSavedUnder() {
         #expect(safari.id == "/Applications/Safari.app")
         #expect(quit.id == "beacon-command:Quit Beacon")
         #expect(safari.isApp && !quit.isApp)
     }
 
-    @Test func kindsHasEveryLabel() {
-        for entry in [safari, quit] { #expect(Entry.kinds.contains(entry.kind)) }
+    @Test func kindsHasEveryLabel() throws {
+        let script = try script
+        #expect(Entry.script(script).id == "beacon-script:say")
+        for entry in [safari, quit, .script(script), .confirm(script)] { #expect(Entry.kinds.contains(entry.kind)) }
     }
 
     @Test func anOldUsageFileStillRanks() throws {

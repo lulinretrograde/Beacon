@@ -81,10 +81,14 @@ public enum ConfigUpdate {
         return (items, sectionComments)
     }
 
+    /// The name of the table that `line` begins, e.g. "search" or "scripts.say".
     private static func header(in line: String) -> String? {
-        let code = line.prefix { $0 != "#" }.trimmingCharacters(in: .whitespaces)
-        guard code.hasPrefix("["), code.hasSuffix("]"), code.count > 2 else { return nil }
-        let name = code.dropFirst().dropLast().trimmingCharacters(in: .whitespaces)
-        return name.allSatisfy { $0.isLetter || $0 == "_" } ? name : nil
+        guard line.trimmingCharacters(in: .whitespaces).hasPrefix("["), var table = try? TOML.parse(line) else { return nil }
+        var path: [String] = []
+        while let (key, value) = table.first {
+            path.append(key)
+            table = value.table ?? [:]
+        }
+        return path.joined(separator: ".")
     }
 }

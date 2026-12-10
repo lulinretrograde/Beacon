@@ -2,11 +2,19 @@
 public enum Entry: Hashable, Sendable {
     case app(AppItem)
     case command(id: String, name: String)
+    case script(Script)
+    /// The question before a script runs.
+    case confirm(Script)
+    /// A line that a script printed.
+    case line(index: Int, text: String)
 
     public var name: String {
         switch self {
         case .app(let app): app.name
         case .command(_, let name): name
+        case .script(let script): script.name
+        case .confirm(let script): "Run \(script.name)?"
+        case .line(_, let text): text
         }
     }
 
@@ -15,6 +23,9 @@ public enum Entry: Hashable, Sendable {
         switch self {
         case .app(let app): app.path
         case .command(let id, _): id
+        case .script(let script): "beacon-script:" + script.id
+        case .confirm(let script): "beacon-confirm:" + script.id
+        case .line(let index, _): "beacon-line:\(index)"
         }
     }
 
@@ -23,11 +34,13 @@ public enum Entry: Hashable, Sendable {
         switch self {
         case .app: "Application"
         case .command: "Command"
+        case .script, .confirm: "Script"
+        case .line: ""
         }
     }
 
     /// Every label there is, to know how much room they need.
-    public static let kinds = ["Application", "Command"]
+    public static let kinds = ["Application", "Command", "Script"]
 
     public var app: AppItem? { if case .app(let app) = self { app } else { nil } }
     public var isApp: Bool { app != nil }

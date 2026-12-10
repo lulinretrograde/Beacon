@@ -33,6 +33,9 @@ final class RootMode: PanelMode {
     let canReveal = true
     func results(for query: String) -> [Entry] { catalog.results(for: query) }
     func footer(query: String, found: Int) -> String { query.isEmpty ? "\(catalog.apps.count) apps" : "\(found) found" }
-    func closes(for entry: Entry) -> Bool { true }
+    func closes(for entry: Entry) -> Bool {
+        if case .script(let script) = entry { return !script.needsPanel }
+        return true
+    }
     func run(_ entry: Entry, query: String) { launch(entry) }
 }

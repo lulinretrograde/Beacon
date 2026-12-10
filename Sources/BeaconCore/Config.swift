@@ -96,6 +96,7 @@ public struct Config: Equatable, Sendable {
     public var showMenuBarIcon: Bool
     public var openOn: OpenOn
     public var search: Search
+    public var scripts: [Script]
     public var dictation: Dictation
     public var effect: Effect
     public var appearance: Appearance
@@ -137,6 +138,19 @@ public struct Config: Equatable, Sendable {
     exclude = []
     # Also find Beacon's own commands, such as "Beacon Filler Words" and "Quit Beacon".
     commands = true
+
+    # Your own commands. Each is a table like this one, with an id of your choice after the dot:
+    #
+    # [scripts.say]
+    # name = "Speak text"         # what Beacon lists; otherwise the id
+    # run = 'say -- "$1"'         # a shell command (zsh); the text you type is "$1"
+    # argument = "text to speak"  # ask for text first, with this placeholder
+    # symbol = "terminal"         # an SF Symbol
+    # output = "none"             # or "copy", "insert" (into the app in front) or "show" (as a list)
+    # confirm = false             # ask before running
+    # timeout = 30                # seconds until it is stopped
+    #
+    # They run with your rights, so only add commands you understand.
 
     [dictation]
     # Press to start talking, press again to insert the text: into Beacon's search field when it is
@@ -217,6 +231,8 @@ public struct Config: Equatable, Sendable {
     /// A typo would otherwise be ignored silently.
     static func checkUnknownKeys(_ user: [String: TOMLValue], against defaults: [String: TOMLValue], prefix: String = "") throws {
         for (k, v) in user {
+            // The ids are the user's own; `Script` checks what is inside.
+            if prefix.isEmpty, k == "scripts" { continue }
             guard let d = defaults[k] else { throw ConfigError("unknown setting '\(prefix)\(k)'") }
             if case .table(let ut) = v, case .table(let dt) = d {
                 try checkUnknownKeys(ut, against: dt, prefix: "\(prefix)\(k).")
@@ -258,6 +274,7 @@ public struct Config: Equatable, Sendable {
             exclude: try strings("search", "exclude"),
             commands: try get("search", "commands", \.bool)
         )
+        scripts = try Script.all(in: t["scripts"])
         let dictationKey = try get("dictation", "hotkey", \.string)
         dictation = Dictation(
             hotkey: dictationKey.isEmpty ? nil : try KeyCombo(parsing: dictationKey),

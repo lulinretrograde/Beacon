@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var fillerWordsItem: NSMenuItem?
     private var allowPastingItem: NSMenuItem?
     private lazy var fillerWordsWindow = FillerWordsWindow()
+    private var scripts: ScriptLauncher!
     private var dictation: Dictation!
     private var dictationHotKey: HotKey?
     private var configWatcher: FileWatcher?
@@ -38,6 +39,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.onReveal = { app in NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: app.path)]) }
         panel.onOpenConfig = { [weak self] in self?.openConfig() }
         panel.showError(error)
+        scripts = ScriptLauncher(panel: panel, config: config)
+        scripts.onStart = { [weak self] in self?.catalog.recordLaunch(.script($0)) }
         dictation = Dictation(panel: panel, config: config)
         panel.onDismiss = { [weak self] in self?.dictation.panelDismissed() }
 
@@ -46,6 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.icons.preload(self.catalog.apps)
             self.panel.reload(keepSelection: true)
         }
+        catalog.scripts = config.scripts
         catalog.apply(config.search)
 
         applyStatusItem()
@@ -85,10 +89,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: Launching
 
     private func launch(_ entry: Entry) {
-        catalog.recordLaunch(entry)
         switch entry {
-        case .app(let app): open(app)
-        case .command(let id, _): if let command = Command(id: id) { run(command) }
+        case .app(let app):
+            catalog.recordLaunch(entry)
+            open(app)
+        case .command(let id, _):
+            catalog.recordLaunch(entry)
+            if let command = Command(id: id) { run(command) }
+        case .script(let script): scripts.launch(script) // counted when it starts
+        case .confirm, .line: break // only in lists of their own
         }
     }
 
@@ -184,6 +193,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if config.launchAtLogin != old.launchAtLogin { applyLoginItem() }
         if config != old {
+            catalog.scripts = config.scripts
+            scripts.config = config
+            scripts.configChanged()
             panel.apply(config: config)
             dictation.config = config
         }
@@ -217,6 +229,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func reloadEverything() {
         configText = nil
         reloadConfig()
+        scripts.reload()
         registerHotKey()
         registerDictationHotKey()
         catalog.apply(config.search)

@@ -50,7 +50,9 @@ final class IconCache: @unchecked Sendable {
     private static func key(_ entry: Entry) -> String { entry.symbol.map { "symbol:" + $0 } ?? entry.id }
 
     private static func image(_ symbol: String) -> NSImage? {
-        NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+        // A script's symbol comes from the config, and may not exist.
+        (NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            ?? NSImage(systemSymbolName: "terminal", accessibilityDescription: nil))?
             .withSymbolConfiguration(.init(pointSize: 64, weight: .regular).applying(.init(paletteColors: [.systemGray])))
     }
 

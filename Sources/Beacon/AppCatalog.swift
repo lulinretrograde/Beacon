@@ -10,6 +10,7 @@ final class AppCatalog {
     /// Names of apps to leave out.
     private var exclude: Set<String> = []
     private var commands: [Entry] = []
+    var scripts: [Script] = []
     /// Runs after a rescan found a different set of apps.
     var onChange: (() -> Void)?
 
@@ -43,7 +44,7 @@ final class AppCatalog {
         let apps = apps.map(Entry.app)
         if q.isEmpty { return rankByUsage ? usage.ordered(apps, now: now, key: \.id) : apps }
         let usage = self.usage, byUsage = rankByUsage
-        return FuzzyMatcher.rank(q, apps + commands, name: \.name, boost: { byUsage ? usage.boost($0.id, now: now) : 0 })
+        return FuzzyMatcher.rank(q, apps + commands + scripts.map(Entry.script), name: \.name, boost: { byUsage ? usage.boost($0.id, now: now) : 0 })
     }
 
     func recordLaunch(_ entry: Entry) {
