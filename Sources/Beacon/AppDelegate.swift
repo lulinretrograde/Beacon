@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var configText: String?
     private let catalog = AppCatalog()
     private let icons = IconCache()
+    private let running = RunningApps()
     private var panel: LauncherPanel!
     private var hotKey: HotKey?
     private var statusItem: NSStatusItem?
@@ -18,12 +19,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var fillerWordsItem: NSMenuItem?
     private var allowPastingItem: NSMenuItem?
     private lazy var fillerWordsWindow = FillerWordsWindow()
+    private var scripts: ScriptLauncher!
     private var dictation: Dictation!
     private var history: HistoryControl!
     private var pasteLastHotKey: HotKey?
     private var dictationHotKey: HotKey?
     /// The shortcut changed during a dictation; registering it again would lose the release of a held key.
     private var dictationHotKeyIsOutdated = false
+    private var appHotKeys: [HotKey] = []
     private var configWatcher: FileWatcher?
     private var appWatcher: FileWatcher?
 
@@ -37,11 +40,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if snapshotPath == nil { addNewSettings() }
         let error = loadConfig()
 
-        panel = LauncherPanel(config: config, catalog: catalog, icons: icons)
-        panel.onLaunch = { [weak self] app in self?.launch(app) }
+        panel = LauncherPanel(config: config, catalog: catalog, icons: icons, running: running)
+        panel.onLaunch = { [weak self] entry in self?.launch(entry) }
         panel.onReveal = { app in NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: app.path)]) }
         panel.onOpenConfig = { [weak self] in self?.openConfig() }
-        panel.showError(error)
+        panel.onQuit = { [weak self] app in
+            if let message = self?.running.quit(app) { self?.panel.showNotice(message) }
+        }
+        panel.onRestart = { [weak self] app in self?.restart(app) }
+        running.onChange = { [weak self] in if self?.panel.isVisible == true { self?.panel.render() } }
+        panel.showError(error, about: .config)
+        scripts = ScriptLauncher(panel: panel, config: config)
+        scripts.onStart = { [weak self] in self?.catalog.recordLaunch(.script($0)) }
         let hud = DictationHUD()
         history = HistoryControl(panel: panel, hud: hud, config: config)
         dictation = Dictation(panel: panel, hud: hud, history: history.history, config: config)
@@ -53,9 +63,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         catalog.onChange = { [weak self] in
             guard let self else { return }
-            self.icons.preload(self.catalog.apps.map(\.path))
+            self.icons.preload(self.catalog.apps)
             self.panel.reload(keepSelection: true)
+            self.registerAppHotKeys()
         }
+        catalog.scripts = config.scripts
         catalog.apply(config.search)
 
         applyStatusItem()
@@ -96,9 +108,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Launching
 
-    private func launch(_ app: AppItem) {
-        catalog.recordLaunch(app)
-        if let command = Command(app) { return run(command) }
+    private func launch(_ entry: Entry) {
+        switch entry {
+        case .app(let app):
+            catalog.recordLaunch(entry)
+            open(app)
+        case .command(let id, _):
+            catalog.recordLaunch(entry)
+            if let command = Command(id: id) { run(command) }
+        case .script(let script): scripts.launch(script) // counted when it starts
+        case .result(let text): TextInserter.copy(text)
+        case .confirm, .line: break // only in lists of their own
+        }
+    }
+
+    private func open(_ app: AppItem) {
         let cfg = NSWorkspace.OpenConfiguration()
         cfg.activates = true
         NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: app.path), configuration: cfg) { [weak self] _, error in
@@ -110,6 +134,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             }
         }
+    }
+
+    private func restart(_ app: AppItem) {
+        let message = running.restart(app) { [weak self] message in
+            guard let self else { return }
+            // The app may have taken the focus with a question, and closed Beacon.
+            if self.panel.isVisible { return self.panel.showNotice(message) }
+            SpellPanel.alert("Couldn't restart \(app.name)", message, look: SpellLook(self.config, isError: true))
+        }
+        if let message { panel.showNotice(message) }
     }
 
     private func run(_ command: Command) {
@@ -183,11 +217,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard text != configText else { return }
         let old = config
         let error = loadConfig()
-        panel.showError(error)
+        panel.showError(error, about: .config)
         guard error == nil else { return }
+        // First, so that a shortcut can move from an app to Beacon itself.
+        if config.appHotKeys != old.appHotKeys { unregisterAppHotKeys() }
         if config.hotkey != old.hotkey { registerHotKey() }
         if config.dictation.hotkey != old.dictation.hotkey { registerDictationHotKey() }
         if config.dictation.pasteLast != old.dictation.pasteLast { registerPasteLastHotKey() }
+        if config.appHotKeys != old.appHotKeys { registerAppHotKeys() }
         if config.showMenuBarIcon != old.showMenuBarIcon { applyStatusItem() }
         if config.search != old.search {
             catalog.apply(config.search)
@@ -195,6 +232,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if config.launchAtLogin != old.launchAtLogin { applyLoginItem() }
         if config != old {
+            catalog.scripts = config.scripts
+            scripts.config = config
+            scripts.configChanged()
             panel.apply(config: config)
             dictation.config = config
             history.config = config
@@ -230,9 +270,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func reloadEverything() {
         configText = nil
         reloadConfig()
+        scripts.reload()
         registerHotKey()
         registerDictationHotKey()
         registerPasteLastHotKey()
+        registerAppHotKeys()
         catalog.apply(config.search)
     }
 
@@ -241,7 +283,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func registerHotKey() {
         hotKey?.unregister()
         hotKey = HotKey(config.hotkey) { [weak self] in self?.panel.toggle() }
-        if hotKey == nil { panel.showError("couldn't register the hotkey \(config.hotkey): another app uses it") }
+        panel.showError(hotKey == nil ? "couldn't register the hotkey \(config.hotkey): another app uses it" : nil, about: .hotKey)
         updateMenu()
     }
 
@@ -253,17 +295,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let combo = config.dictation.hotkey {
             dictationHotKey = HotKey(combo, release: { [weak self] in self?.dictation.released(at: HotKey.eventTime) },
                                      action: { [weak self] in self?.dictation.pressed(at: HotKey.eventTime) })
-            if dictationHotKey == nil { panel.showError("couldn't register the dictation hotkey \(combo): it is already in use") }
         }
+        let failed = dictationHotKey == nil ? config.dictation.hotkey : nil
+        panel.showError(failed.map { "couldn't register the dictation hotkey \($0): it is already in use" }, about: .dictationHotKey)
         updateMenu()
     }
 
     private func registerPasteLastHotKey() {
         pasteLastHotKey?.unregister()
         pasteLastHotKey = nil
-        guard let combo = config.dictation.pasteLast else { return }
-        pasteLastHotKey = HotKey(combo) { [weak self] in self?.history.pasteLast() }
-        if pasteLastHotKey == nil { panel.showError("couldn't register the paste_last shortcut \(combo): it is already in use") }
+        if let combo = config.dictation.pasteLast { pasteLastHotKey = HotKey(combo) { [weak self] in self?.history.pasteLast() } }
+        let failed = pasteLastHotKey == nil ? config.dictation.pasteLast : nil
+        panel.showError(failed.map { "couldn't register the paste_last shortcut \($0): it is already in use" }, about: .pasteLastHotKey)
+    }
+
+    /// Again whenever the apps change, since they come and go.
+    private func registerAppHotKeys() {
+        unregisterAppHotKeys()
+        guard !catalog.apps.isEmpty else { return } // the first scan is still under way
+        var problem: String?
+        for wanted in config.appHotKeys {
+            guard let app = wanted.find(in: catalog.apps) else {
+                problem = problem ?? "hotkeys: there is no app \"\(wanted.app)\""
+                continue
+            }
+            let key = HotKey(wanted.combo) { [weak self] in
+                guard let self else { return }
+                if self.panel.isVisible { self.panel.dismiss() }
+                self.launch(.app(app))
+            }
+            if let key { appHotKeys.append(key) } else {
+                problem = problem ?? "couldn't register the hotkey \(wanted.combo) for \(app.name): it is already in use"
+            }
+        }
+        panel.showError(problem, about: .appHotKeys)
+    }
+
+    private func unregisterAppHotKeys() {
+        for key in appHotKeys { key.unregister() }
+        appHotKeys = []
     }
 
     /// `next` runs when there is no need to, or once it is answered.

@@ -16,13 +16,11 @@ enum Command: String, CaseIterable {
 
     private static let scheme = "beacon-command:"
 
-    var item: AppItem { AppItem(name: rawValue, path: Self.scheme + rawValue) }
+    var entry: Entry { .command(id: Self.scheme + rawValue, name: rawValue) }
 
-    init?(_ item: AppItem) { self.init(path: item.path) }
-
-    init?(path: String) {
-        guard path.hasPrefix(Self.scheme) else { return nil }
-        self.init(rawValue: String(path.dropFirst(Self.scheme.count)))
+    init?(id: String) {
+        guard id.hasPrefix(Self.scheme) else { return nil }
+        self.init(rawValue: String(id.dropFirst(Self.scheme.count)))
     }
 
     var symbol: String {
@@ -36,6 +34,19 @@ enum Command: String, CaseIterable {
         case .allowPasting: "hand.raised"
         case .reload: "arrow.clockwise"
         case .quit: "power"
+        }
+    }
+}
+
+extension Entry {
+    /// The SF Symbol drawn for it; nil for apps, which have icons.
+    var symbol: String? {
+        switch self {
+        case .app: nil
+        case .command(let id, _): Command(id: id)?.symbol
+        case .script(let script), .confirm(let script): script.symbol
+        case .result: "equal.square"
+        case .line: "text.alignleft"
         }
     }
 }

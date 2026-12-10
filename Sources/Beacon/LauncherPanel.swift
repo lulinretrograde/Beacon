@@ -12,13 +12,22 @@ final class FlippedView: NSView {
 /// its focus back as soon as Beacon hides.
 @MainActor
 final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate {
-    var onLaunch: ((AppItem) -> Void)?
+    var onLaunch: ((Entry) -> Void)?
     var onReveal: ((AppItem) -> Void)?
+    var onQuit: ((AppItem) -> Void)?
+    var onRestart: ((AppItem) -> Void)?
     var onOpenConfig: (() -> Void)?
     var onDismiss: (() -> Void)?
 
     private let catalog: AppCatalog
     private let icons: IconCache
+    private let running: RunningApps
+    private lazy var rootMode = RootMode(placeholder: config.appearance.placeholder, catalog: catalog) { [weak self] in self?.onLaunch?($0) }
+    /// The list on top of the root; nil while the root shows.
+    private var subMode: PanelMode?
+    private var mode: PanelMode { subMode ?? rootMode }
+    /// What was typed in the root, to find it again on the way back.
+    private var rootQuery = ""
     private var config: Config
     private var theme: Theme
 
@@ -30,13 +39,17 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate {
     private var rows: [ResultRow] = []
     private var kindWidth: CGFloat = 0
 
-    private var results: [AppItem] = []
+    private var results: [Entry] = []
     private var selected = 0
     private var offset = 0
-    private var running: Set<String> = []
     private var scrollRemainder: CGFloat = 0
     private var keyMonitor: Any?
-    private var errorMessage: String?
+    private var problems: [Problem: String] = [:]
+    /// Something to know about the last key, gone with the next one.
+    private var notice: String?
+
+    /// What can be wrong at the same time; the footer shows the first.
+    enum Problem: CaseIterable { case config, hotKey, dictationHotKey, pasteLastHotKey, appHotKeys }
 
     /// The search field's editor with macOS typing aids off; each of them would pop a window of its
     /// own over a borderless panel.
@@ -56,10 +69,11 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate {
         return e
     }()
 
-    init(config: Config, catalog: AppCatalog, icons: IconCache) {
+    init(config: Config, catalog: AppCatalog, icons: IconCache, running: RunningApps) {
         self.config = config
         self.catalog = catalog
         self.icons = icons
+        self.running = running
         theme = Theme(config.appearance)
         super.init(contentRect: NSRect(x: 0, y: 0, width: 750, height: 474),
                    styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView],
@@ -114,6 +128,7 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate {
     func apply(config: Config) {
         self.config = config
         theme = Theme(config.appearance)
+        rootMode.placeholder = config.appearance.placeholder
         let a = config.appearance
         let w = CGFloat(a.width), h = CGFloat(a.height), pad = CGFloat(a.padding)
         setContentSize(NSSize(width: w, height: h))
@@ -145,16 +160,13 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate {
         let textX = a.showIcons ? pad * 2 + theme.iconSize + pad * 1.25 : pad * 2
         field.font = theme.searchFont
         field.textColor = a.foreground.nsColor
-        field.placeholderAttributedString = NSAttributedString(string: a.placeholder, attributes: [
-            .font: theme.searchFont, .foregroundColor: a.dimmed.nsColor,
-        ])
         field.frame = NSRect(x: textX - 2, y: floor((theme.searchBarHeight - theme.searchLineHeight) / 2),
                              width: w - textX - pad * 2, height: theme.searchLineHeight)
         editor.insertionPointColor = a.foreground.nsColor
         editor.selectedTextAttributes = [.backgroundColor: a.selection.nsColor, .foregroundColor: a.foreground.nsColor]
 
         // Rows.
-        kindWidth = theme.width(of: "Application", theme.font) + 4
+        kindWidth = (Entry.kinds.map { theme.width(of: $0, theme.font) }.max() ?? 0) + 4
         while rows.count < theme.visibleRows {
             let row = ResultRow()
             let index = rows.count
@@ -179,20 +191,36 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate {
         footer.isHidden = !a.footer
         footer.frame = NSRect(x: 0, y: h - theme.footerHeight, width: w, height: theme.footerHeight)
         footer.theme = theme
-        footer.hints = [
-            .init(label: "Show in Finder", keys: config.keybinds.reveal.first?.glyphs ?? []),
-            .init(label: "Open", keys: config.keybinds.launch.first?.glyphs ?? []),
-        ].filter { !$0.keys.isEmpty }
+        showMode()
 
         icons.setPixelSize(Int(theme.iconSize * (screen?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2)))
-        icons.preload(catalog.apps.map(\.path))
+        icons.preload(catalog.apps)
         if isVisible { position() }
         reload(keepSelection: true)
         invalidateShadow()
     }
 
-    func showError(_ message: String?) {
-        errorMessage = message
+    /// The texts that depend on the mode.
+    private func showMode() {
+        field.placeholderAttributedString = NSAttributedString(string: mode.placeholder, attributes: [
+            .font: theme.searchFont, .foregroundColor: config.appearance.dimmed.nsColor,
+        ])
+        let k = config.keybinds
+        footer.hints = [
+            subMode == nil ? nil : FooterView.Hint(label: "Back", keys: k.close.first?.glyphs ?? []),
+            mode.canReveal ? .init(label: "Show in Finder", keys: k.reveal.first?.glyphs ?? []) : nil,
+            .init(label: mode.launchLabel, keys: k.launch.first?.glyphs ?? []),
+        ].compactMap { $0 }.filter { !$0.keys.isEmpty }
+    }
+
+    /// nil when it is solved.
+    func showError(_ message: String?, about problem: Problem) {
+        problems[problem] = message
+        updateFooterMessage()
+    }
+
+    func showNotice(_ message: String) {
+        notice = message
         updateFooterMessage()
     }
 
@@ -204,7 +232,7 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate {
 
     func present() {
         if !isVisible {
-            running = Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleURL?.standardizedFileURL.path })
+            running.refresh()
             field.stringValue = ""
             reload(keepSelection: false)
             position()
@@ -215,8 +243,39 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate {
 
     func dismiss() {
         orderOut(nil)
+        if subMode != nil { makeFirstResponder(nil) } // as in show(_:query:)
+        subMode = nil
+        rootQuery = ""
+        showMode()
         field.stringValue = ""
         onDismiss?()
+    }
+
+    // MARK: Modes
+
+    /// Shows a list of its own, in place of the root or of another such list.
+    func push(_ new: PanelMode) {
+        if subMode == nil { rootQuery = field.stringValue }
+        show(new, query: "")
+    }
+
+    /// Back to the root, with the text that was typed there.
+    func pop() {
+        guard subMode != nil else { return }
+        show(nil, query: rootQuery)
+    }
+
+    func isShowing(_ other: PanelMode) -> Bool { mode === other }
+
+    private func show(_ new: PanelMode?, query: String) {
+        subMode = new
+        // While it is edited, the field keeps drawing the placeholder it had when that began.
+        makeFirstResponder(nil)
+        showMode()
+        field.stringValue = query
+        makeFirstResponder(field)
+        editor.selectedRange = NSRange(location: (query as NSString).length, length: 0)
+        reload(keepSelection: false)
     }
 
     /// Types `text` at the caret of the search field, as if it came from the keyboard.
@@ -272,9 +331,10 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate {
     /// Re-runs the search, e.g. after the app list changed.
     func reload(keepSelection: Bool) {
         let previous = results.indices.contains(selected) ? results[selected] : nil
-        results = catalog.results(for: field.stringValue)
+        results = mode.results(for: field.stringValue)
         selected = 0
         offset = 0
+        if !keepSelection { notice = nil }
         if keepSelection, let previous, let i = results.firstIndex(of: previous) { select(i) }
         render()
         updateFooterMessage()
@@ -288,24 +348,27 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate {
         reload(keepSelection: false)
     }
 
-    private func render() {
+    /// Draws the rows again, e.g. after an app has quit.
+    func render() {
         for (i, row) in rows.enumerated() {
             let index = offset + i
             guard index < results.count else { row.clear(); continue }
-            let app = results[index]
-            let isRunning = running.contains(app.path)
-            row.show(RowModel(title: app.name, kind: Command(app) == nil ? "Application" : "Command", highlighted: isRunning,
-                              icon: config.appearance.showIcons ? icons.icon(for: app.path) : nil),
+            let entry = results[index]
+            row.show(RowModel(title: entry.name, kind: entry.kind, highlighted: entry.app.map { running.contains($0) } ?? false,
+                              icon: config.appearance.showIcons ? icons.icon(for: entry) : nil),
                      selected: index == selected)
         }
     }
 
     private func updateFooterMessage() {
-        if let errorMessage {
-            footer.message = errorMessage
+        if let notice {
+            footer.message = notice
+            footer.messageIsError = false
+        } else if subMode == nil, let problem = Problem.allCases.lazy.compactMap({ self.problems[$0] }).first {
+            footer.message = problem
             footer.messageIsError = true
         } else {
-            footer.message = field.stringValue.isEmpty ? "\(catalog.apps.count) apps" : "\(results.count) found"
+            footer.message = mode.footer(query: field.stringValue, found: results.count)
             footer.messageIsError = false
         }
     }
@@ -324,6 +387,8 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate {
         if wrap { target = (target % results.count + results.count) % results.count }
         select(target)
         render()
+        notice = nil
+        updateFooterMessage()
     }
 
     private func scrolled(_ event: NSEvent) {
@@ -347,11 +412,14 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate {
         launchSelected()
     }
 
+    private var selectedApp: AppItem? { results.indices.contains(selected) ? results[selected].app : nil }
+
     private func launchSelected() {
         guard results.indices.contains(selected) else { return }
-        let app = results[selected]
-        dismiss()
-        onLaunch?(app)
+        // Closing goes back to the root and empties the field.
+        let mode = mode, entry = results[selected], query = field.stringValue
+        if mode.closes(for: entry) { dismiss() }
+        mode.run(entry, query: query)
     }
 
     // MARK: Keys
@@ -367,14 +435,19 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate {
         let k = config.keybinds
         func hit(_ list: [KeyCombo]) -> Bool { list.contains { $0.keyCode == pressed.keyCode && $0.modifiers == mods } }
 
-        if hit(k.close) { dismiss(); return true }
+        if hit(k.close) {
+            if subMode == nil { dismiss() } else { pop() }
+            return true
+        }
         if hit(k.next) { move(1, wrap: true); return true }
         if hit(k.previous) { move(-1, wrap: true); return true }
         if hit(k.launch) { launchSelected(); return true }
         if hit(k.reveal) {
-            if results.indices.contains(selected) { let app = results[selected]; dismiss(); if Command(app) == nil { onReveal?(app) } }
+            if let app = selectedApp { dismiss(); onReveal?(app) }
             return true
         }
+        if hit(k.quit) { if let app = selectedApp { onQuit?(app) }; return true }
+        if hit(k.restart) { if let app = selectedApp { onRestart?(app) }; return true }
         if hit(k.pageDown) { move(rows.count, wrap: false); return true }
         if hit(k.pageUp) { move(-rows.count, wrap: false); return true }
         if hit(k.config) { dismiss(); onOpenConfig?(); return true }
