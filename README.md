@@ -20,13 +20,55 @@ System Settings › Keyboard › Keyboard Shortcuts… › Spotlight (Beacon off
 | ↑ ↓, ⌃P ⌃N, ⇧⇥ ⇥ | move the selection |
 | ↩ | open the app |
 | ⌘↩ | show it in Finder |
+| ⌘Q | quit the selected app |
+| ⌘R | quit it and open it again |
 | PgUp / PgDn | page through the list |
 | ⌘, | edit the config |
-| ⎋ | close |
+| ⎋ | close, or go back from a list inside Beacon |
 
 With nothing typed, every app is listed, the ones you open most and most recently first. Typing matches
-prefixes, word beginnings (`sys set`, `vsc`), substrings and loose spellings. Running apps show their
-"Application" label in the accent color.
+prefixes, word beginnings (`sys set`, `vsc`), substrings, loose spellings and words in another order
+(`code visual`). Running apps show their "Application" label in the accent color.
+
+⌘Q and ⌘R ask the app to quit, so it can still ask about unsaved changes. Finder can only be restarted.
+
+Type a calculation, such as `12*3.5`, `(2+3)^2` or `200*15%`, and ↩ copies the result. Both `3,5` and `3.5` work.
+`calculator = false` under `[search]` turns it off.
+
+## Hotkeys for apps
+
+```toml
+[hotkeys]
+"Safari" = "alt+s"
+```
+
+The shortcut opens the app from anywhere, or brings it to the front. The name is the one Beacon lists; a full path
+works too.
+
+## Your own commands
+
+```toml
+[scripts.say]
+name = "Speak text"
+run = 'say -- "$1"'
+argument = "text to speak"
+```
+
+Type "speak" in Beacon, press ↩, type the text, press ↩. The id after `scripts.` is yours to choose.
+
+| Key | Meaning | Default |
+| --- | --- | --- |
+| `run` | the shell command (zsh, in your home folder); the typed text is `"$1"` | required |
+| `name` | what Beacon lists | the id |
+| `symbol` | an SF Symbol | `"terminal"` |
+| `argument` | asks for text first, with this placeholder | none |
+| `output` | `"none"`, `"copy"`, `"insert"` (into the app in front) or `"show"` (a list; ↩ copies a line) | `"none"` |
+| `confirm` | asks before running | `false` |
+| `timeout` | seconds until it is stopped | 30 |
+
+Commands run with your rights, so only add ones you understand. They find the same programs as your login shell;
+after changing your PATH, run "Reload Beacon". Send the output of anything a command leaves running in the background
+to a file or `/dev/null`: Beacon stops reading it when the command ends.
 
 ## Dictation
 

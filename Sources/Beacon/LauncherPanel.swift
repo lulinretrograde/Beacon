@@ -243,6 +243,7 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate {
 
     func dismiss() {
         orderOut(nil)
+        if subMode != nil { makeFirstResponder(nil) } // as in show(_:query:)
         subMode = nil
         rootQuery = ""
         showMode()
@@ -268,8 +269,11 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate {
 
     private func show(_ new: PanelMode?, query: String) {
         subMode = new
+        // While it is edited, the field keeps drawing the placeholder it had when that began.
+        makeFirstResponder(nil)
         showMode()
         field.stringValue = query
+        makeFirstResponder(field)
         editor.selectedRange = NSRange(location: (query as NSString).length, length: 0)
         reload(keepSelection: false)
     }
@@ -360,7 +364,7 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate {
         if let notice {
             footer.message = notice
             footer.messageIsError = false
-        } else if let problem = Problem.allCases.lazy.compactMap({ self.problems[$0] }).first {
+        } else if subMode == nil, let problem = Problem.allCases.lazy.compactMap({ self.problems[$0] }).first {
             footer.message = problem
             footer.messageIsError = true
         } else {
