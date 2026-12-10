@@ -103,7 +103,7 @@ final class Dictation {
             self.recorder = nil
             do {
                 // The model needs a moment of audio; anything shorter is an accidental press.
-                let text = samples.count < Int(Recorder.sampleRate * 0.3) ? "" : try await transcriber.transcribe(samples)
+                let text = samples.count < Int(Recorder.sampleRate * 0.3) ? "" : FillerWords.load().remove(from: try await transcriber.transcribe(samples))
                 guard !Task.isCancelled else { return }
                 end()
                 deliver(text)
@@ -119,7 +119,7 @@ final class Dictation {
         if startedInPanel || panel.isKeyWindow {
             panel.insert(DictatedText.searchQuery(from: text))
         } else if !TextInserter.insert(text) {
-            show("Copied. Allow Beacon under Accessibility to have it pasted for you", hideAfter: 6)
+            show("Copied, press ⌘V. To have it pasted for you: menu bar icon › Allow Pasting…", hideAfter: 6)
         }
     }
 

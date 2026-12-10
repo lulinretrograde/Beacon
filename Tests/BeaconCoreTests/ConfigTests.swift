@@ -24,7 +24,7 @@ struct ConfigTests {
     }
 
     @Test func dictationHotkey() throws {
-        #expect(Config.standard.dictation.hotkey?.description == "alt+shift+space")
+        #expect(Config.standard.dictation.hotkey?.description == "alt+cmd+space")
         #expect(try Config.parse("[dictation]\nhotkey = \"f5\"").dictation.hotkey?.description == "f5")
         #expect(try Config.parse("[dictation]\nhotkey = \"\"").dictation.hotkey == nil)
         #expect(throws: ConfigError.self) { try Config.parse("[dictation]\nhotkey = \"hyper+x\"") }

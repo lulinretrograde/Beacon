@@ -3,7 +3,7 @@ import BeaconCore
 import ServiceManagement
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let showOnLaunch: Bool
     private let snapshotPath: String?
     private var config = Config.standard
@@ -15,6 +15,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private var openItem: NSMenuItem?
     private var dictationItem: NSMenuItem?
+    private var fillerWordsItem: NSMenuItem?
+    private var allowPastingItem: NSMenuItem?
+    private lazy var fillerWordsWindow = FillerWordsWindow()
     private var dictation: Dictation!
     private var dictationHotKey: HotKey?
     private var configWatcher: FileWatcher?
@@ -230,6 +233,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let dictate = NSMenuItem(title: "Dictate", action: #selector(toggleDictation), keyEquivalent: "")
         menu.addItem(dictate)
         dictationItem = dictate
+        let fillerWords = NSMenuItem(title: "Filler Words…", action: #selector(editFillerWords), keyEquivalent: "")
+        menu.addItem(fillerWords)
+        fillerWordsItem = fillerWords
+        let allowPasting = NSMenuItem(title: "Allow Pasting…", action: #selector(allowPasting), keyEquivalent: "")
+        menu.addItem(allowPasting)
+        allowPastingItem = allowPasting
+        menu.delegate = self
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Edit Config…", action: #selector(openConfig), keyEquivalent: ","))
         menu.addItem(NSMenuItem(title: "Reload", action: #selector(reloadEverything), keyEquivalent: "r"))
@@ -244,10 +254,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func updateMenu() {
         openItem?.title = "Open Beacon    \(config.hotkey.glyphs.joined())"
         dictationItem?.isHidden = config.dictation.hotkey == nil
+        fillerWordsItem?.isHidden = config.dictation.hotkey == nil
         dictationItem?.title = "Dictate    \(config.dictation.hotkey?.glyphs.joined() ?? "")"
     }
 
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        allowPastingItem?.isHidden = config.dictation.hotkey == nil || TextInserter.isAllowed
+    }
+
     @objc private func toggleDictation() { dictation.toggle() }
+    @objc private func editFillerWords() { fillerWordsWindow.show() }
+    @objc private func allowPasting() { TextInserter.requestPermission() }
 
     @objc private func openPanel() { panel.present() }
 

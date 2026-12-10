@@ -30,18 +30,25 @@ prefixes, word beginnings (`sys set`, `vsc`), substrings and loose spellings. Ru
 
 ## Dictation
 
-Press **⌥⇧Space**, talk, press it again. The text goes into Beacon's search field when Beacon is open, otherwise
-into the app you are in. ⎋ cancels.
-While it listens, a ring of light around the mouse pointer moves with your voice. Set `hotkey` under `[dictation]` to change the shortcut, or to `""` to turn it off.
+Press **⌥⌘Space**, talk, press it again. The text goes into Beacon's search field when Beacon is open, otherwise
+into the app you are in. ⎋ cancels. While it listens, a green time spell turns around the mouse pointer and moves
+with your voice; it runs backwards while the words are worked out.
+
+macOS uses ⌥⌘Space for "Show Finder search window"; turn that off next to the Spotlight shortcut. Or set `hotkey`
+under `[dictation]` to another shortcut, or to `""` to turn dictation off.
+
+Fillers like "um" are taken out. Menu bar icon › Filler Words… changes the list, which is saved in
+`~/.config/beacon/filler-words.txt`.
 
 Speech is recognized on your Mac by [Parakeet Ultra](https://huggingface.co/moondream/parakeet-ultra), Moondream's
 further training of NVIDIA's [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) (CC BY 4.0),
 through [FluidAudio](https://github.com/FluidInference/FluidAudio). It detects the language among 25 European ones.
 The first use downloads the model (about 630 MB) from Hugging Face; after that nothing needs the network.
 
-macOS asks for two permissions: the microphone, and Accessibility, which lets Beacon paste for you. Without
-Accessibility the text is left on the clipboard. Beacon.app is signed ad hoc, so macOS may ask again after each
-`make install`.
+macOS asks for the microphone. Pasting into other apps needs a second permission: choose menu bar icon › Allow
+Pasting…, and turn on Beacon in the list that opens. Since macOS 27.3 that list is called System & App Protection
+Override, before that Accessibility. Without it the text is left on the clipboard. Beacon.app is signed ad hoc, so
+macOS may ask again after each `make install`.
 
 `beacon --transcribe FILE` prints the speech in an audio file as text.
 

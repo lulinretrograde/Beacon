@@ -1,7 +1,8 @@
 import AppKit
 
-/// A ring of shifting light around the mouse pointer while dictation runs: it swells and throws
-/// sparks with the voice, and tightens and spins faster while the words are worked out.
+/// A green time spell around the mouse pointer while dictation runs: clock rings, star signs and
+/// orbits that swell and throw sparks with the voice, and run backwards, fast, while the words are
+/// worked out.
 /// It never takes focus or clicks.
 @MainActor
 final class CursorAura {
@@ -60,22 +61,23 @@ final class CursorAura {
 }
 
 final class AuraView: NSView {
-    static let size: CGFloat = 180
-    private static let ringRadius: CGFloat = 30
+    static let size: CGFloat = 240
+    private static let center = CGPoint(x: size / 2, y: size / 2)
 
-    /// Scales with the voice and fades; holds the rings and the sparks.
+    private static let emerald = NSColor(srgbRed: 0.05, green: 0.78, blue: 0.38, alpha: 1)
+    private static let bright = NSColor(srgbRed: 0.45, green: 1.00, blue: 0.62, alpha: 1)
+
+    /// One layer that turns, with the seconds a turn takes while listening; negative is clockwise.
+    private struct Turning {
+        let layer: CALayer
+        let seconds: Double
+    }
+
+    /// Scales with the voice and fades; holds everything else.
     private let stage = CALayer()
-    private let halo = AuraView.ring(inner: 10, peak: 30, outer: 62, opacity: 0.55)
-    private let core = AuraView.ring(inner: 26, peak: 30, outer: 34, opacity: 1)
+    private let halo = CAGradientLayer()
     private let sparks = CAEmitterLayer()
-
-    private static let colors: [NSColor] = [
-        NSColor(srgbRed: 0.55, green: 0.36, blue: 1.00, alpha: 1), // violet
-        NSColor(srgbRed: 1.00, green: 0.42, blue: 0.80, alpha: 1), // pink
-        NSColor(srgbRed: 1.00, green: 0.72, blue: 0.42, alpha: 1), // gold
-        NSColor(srgbRed: 0.36, green: 0.90, blue: 0.92, alpha: 1), // cyan
-        NSColor(srgbRed: 0.32, green: 0.55, blue: 1.00, alpha: 1), // blue
-    ]
+    private var turning: [Turning] = []
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -83,29 +85,43 @@ final class AuraView: NSView {
         let bounds = CGRect(x: 0, y: 0, width: Self.size, height: Self.size)
         stage.frame = bounds
         stage.opacity = 0
+
+        halo.type = .radial
+        halo.frame = bounds
+        halo.startPoint = CGPoint(x: 0.5, y: 0.5)
+        halo.endPoint = CGPoint(x: 1, y: 1)
+        // Clear in the middle, so that what is under the pointer stays readable.
+        halo.colors = [0, 0.05, 0.38, 0.16, 0.05, 0].map { Self.emerald.withAlphaComponent($0).cgColor }
+        halo.locations = [0, 0.16, 0.36, 0.58, 0.78, 1]
         stage.addSublayer(halo)
-        stage.addSublayer(core)
+
+        add(Self.clockRing(), seconds: -24)
+        add(Self.signRing(), seconds: 18)
+        add(Self.star(), seconds: -11)
+        add(Self.hands(), seconds: -5)
+        addOrbit(tilt: 1.15, around: (1, 0.35), seconds: 3.2)
+        addOrbit(tilt: 1.15, around: (-0.35, 1), seconds: -4.1)
 
         sparks.frame = bounds
-        sparks.emitterPosition = CGPoint(x: bounds.midX, y: bounds.midY)
-        sparks.emitterSize = CGSize(width: Self.ringRadius * 2, height: Self.ringRadius * 2)
+        sparks.emitterPosition = Self.center
+        sparks.emitterSize = CGSize(width: 116, height: 116)
         sparks.emitterShape = .circle
         sparks.emitterMode = .outline
         sparks.renderMode = .additive
         sparks.birthRate = 0
-        sparks.emitterCells = Self.colors.map { color in
+        sparks.emitterCells = [Self.emerald, Self.bright].map { color in
             let cell = CAEmitterCell()
             cell.contents = Self.sparkImage
             cell.color = color.cgColor
-            cell.birthRate = 14
+            cell.birthRate = 34
             cell.lifetime = 0.8
             cell.lifetimeRange = 0.4
-            cell.velocity = 26
+            cell.velocity = 22
             cell.velocityRange = 18
             cell.emissionRange = .pi * 2
-            cell.scale = 0.22
+            cell.scale = 0.2
             cell.scaleRange = 0.14
-            cell.scaleSpeed = -0.18
+            cell.scaleSpeed = -0.16
             cell.alphaSpeed = -1
             return cell
         }
@@ -120,21 +136,21 @@ final class AuraView: NSView {
         switch mode {
         case .listening:
             setLevel(0)
-            spin(secondsPerTurn: 4)
+            turn(speed: 1)
         case .transcribing:
-            animate(0.2) { stage.transform = CATransform3DMakeScale(0.7, 0.7, 1) }
+            animate(0.2) { stage.transform = CATransform3DMakeScale(0.75, 0.75, 1) }
             sparks.birthRate = 0
-            spin(secondsPerTurn: 0.8)
+            turn(speed: -7)
         }
     }
 
     func setLevel(_ level: CGFloat) {
-        let scale = 0.85 + 0.45 * level
+        let scale = 0.78 + 0.4 * level
         animate(0.12) {
             stage.transform = CATransform3DMakeScale(scale, scale, 1)
-            halo.opacity = Float(0.55 + 0.45 * level)
+            halo.opacity = Float(0.6 + 0.4 * level)
         }
-        sparks.birthRate = Self.calm ? 0 : Float(0.15 + 1.6 * level)
+        sparks.birthRate = Self.calm ? 0 : Float(0.12 + 1.5 * level)
     }
 
     func fadeOut(then done: @escaping @MainActor () -> Void) {
@@ -143,16 +159,16 @@ final class AuraView: NSView {
         CATransaction.setCompletionBlock { MainActor.assumeIsolated { done() } }
         animate(0.25) {
             stage.opacity = 0
-            if !Self.calm { stage.transform = CATransform3DMakeScale(1.5, 1.5, 1) }
+            if !Self.calm { stage.transform = CATransform3DMakeScale(1.35, 1.35, 1) }
         }
         CATransaction.commit()
     }
 
     func stop() {
-        for ring in [halo, core] { ring.sublayers?.first?.removeAllAnimations() }
+        for part in turning { part.layer.removeAllAnimations() }
     }
 
-    /// System Settings › Accessibility › Display › Reduce motion: no spinning and no sparks.
+    /// System Settings › Accessibility › Display › Reduce motion: no turning and no sparks.
     private static var calm: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
     private func animate(_ duration: TimeInterval, _ changes: () -> Void) {
@@ -162,51 +178,144 @@ final class AuraView: NSView {
         CATransaction.commit()
     }
 
-    /// Turns the colors, starting from where they are now.
-    private func spin(secondsPerTurn: TimeInterval) {
-        for (ring, direction) in [(halo, -1.0), (core, 1.0)] {
-            guard let colors = ring.sublayers?.first else { continue }
-            let from = colors.presentation()?.value(forKeyPath: "transform.rotation.z") as? Double ?? 0
-            colors.removeAllAnimations()
+    /// Turns every part from where it is now; a negative speed runs time backwards.
+    private func turn(speed: Double) {
+        for part in turning {
+            let from = part.layer.presentation()?.value(forKeyPath: "transform.rotation.z") as? Double ?? 0
+            part.layer.removeAllAnimations()
             guard !Self.calm else { continue }
             let turn = CABasicAnimation(keyPath: "transform.rotation.z")
             turn.fromValue = from
-            turn.toValue = from + direction * 2 * .pi
-            turn.duration = secondsPerTurn
+            turn.toValue = from + (part.seconds * speed < 0 ? -2 : 2) * Double.pi
+            turn.duration = abs(part.seconds / speed)
             turn.repeatCount = .infinity
-            colors.add(turn, forKey: "spin")
+            part.layer.add(turn, forKey: "turn")
         }
     }
 
-    /// A color wheel seen through a soft ring; the wheel is the only sublayer, so it can turn by itself.
-    private static func ring(inner: CGFloat, peak: CGFloat, outer: CGFloat, opacity: Float) -> CALayer {
-        let bounds = CGRect(x: 0, y: 0, width: size, height: size)
-        let wheel = CAGradientLayer()
-        wheel.type = .conic
-        wheel.frame = bounds
-        wheel.startPoint = CGPoint(x: 0.5, y: 0.5)
-        wheel.endPoint = CGPoint(x: 0.5, y: 0)
-        wheel.colors = (colors + [colors[0]]).map(\.cgColor)
+    // MARK: Parts
 
-        let mask = CAGradientLayer()
-        mask.type = .radial
-        mask.frame = bounds
-        mask.startPoint = CGPoint(x: 0.5, y: 0.5)
-        mask.endPoint = CGPoint(x: 1, y: 1)
-        // Eased stops: straight ones show as a hard edge where they meet.
-        let stops: [(CGFloat, CGFloat)] = [
-            (0, 0), (inner, 0), ((inner + peak) / 2, 0.3), (peak, 1), ((peak * 2 + outer) / 3, 0.4),
-            ((peak + outer * 2) / 3, 0.1), (outer, 0), (size / 2, 0),
-        ]
-        mask.colors = stops.map { NSColor.black.withAlphaComponent($0.1).cgColor }
-        mask.locations = stops.map { NSNumber(value: Double($0.0 / (size / 2))) }
+    private func add(_ layer: CALayer, seconds: Double) {
+        stage.addSublayer(layer)
+        turning.append(Turning(layer: layer, seconds: seconds))
+    }
 
-        let ring = CALayer()
-        ring.frame = bounds
-        ring.opacity = opacity
-        ring.mask = mask
-        ring.addSublayer(wheel)
-        return ring
+    /// A tilted circle with a bright bead running along it, like a ring of an armillary sphere.
+    private func addOrbit(tilt: CGFloat, around axis: (CGFloat, CGFloat), seconds: Double) {
+        let path = CGMutablePath()
+        path.addEllipse(in: Self.circle(66))
+        let orbit = Self.glowing(path, width: 0.8, opacity: 0.6)
+        let bead = CALayer()
+        bead.contents = Self.sparkImage.flatMap { Self.tinted($0, Self.bright) }
+        bead.frame = CGRect(x: Self.center.x + 66 - 7, y: Self.center.y - 7, width: 14, height: 14)
+        orbit.addSublayer(bead)
+
+        let plane = CALayer()
+        plane.frame = CGRect(x: 0, y: 0, width: Self.size, height: Self.size)
+        plane.transform = CATransform3DMakeRotation(tilt, axis.0, axis.1, 0)
+        plane.addSublayer(orbit)
+        stage.addSublayer(plane)
+        turning.append(Turning(layer: orbit, seconds: seconds))
+    }
+
+    /// Two circles with sixty marks between them, every fifth one longer.
+    private static func clockRing() -> CALayer {
+        let path = CGMutablePath()
+        path.addEllipse(in: circle(78))
+        path.addEllipse(in: circle(70))
+        for i in 0..<60 {
+            let angle = CGFloat(i) * .pi / 30
+            path.move(to: point(78, angle))
+            path.addLine(to: point(i % 5 == 0 ? 70 : 75, angle))
+        }
+        return glowing(path, width: 0.9, opacity: 0.9)
+    }
+
+    /// The signs of the sun, the moon and the planets around a circle.
+    private static func signRing() -> CALayer {
+        let path = CGMutablePath()
+        let font = CTFontCreateWithName("Apple Symbols" as CFString, 15, nil)
+        let signs = Array("☉☽☿♀♁♂♃♄♅♆☉☽☿♀♁♂♃♄♅♆").map(String.init)
+        for (i, sign) in signs.enumerated() {
+            var units = Array(sign.utf16)
+            var glyphs = [CGGlyph](repeating: 0, count: units.count)
+            guard CTFontGetGlyphsForCharacters(font, &units, &glyphs, units.count),
+                  let outline = CTFontCreatePathForGlyph(font, glyphs[0], nil) else { continue }
+            let box = outline.boundingBox
+            let angle = CGFloat(i) / CGFloat(signs.count) * 2 * .pi
+            let spot = point(60, angle)
+            let place = CGAffineTransform(translationX: -box.midX, y: -box.midY)
+                .concatenating(CGAffineTransform(rotationAngle: angle - .pi / 2))
+                .concatenating(CGAffineTransform(translationX: spot.x, y: spot.y))
+            path.addPath(outline, transform: place)
+        }
+        let layer = glowing(path, width: 0.3, opacity: 0.95)
+        (layer.sublayers?.last as? CAShapeLayer)?.fillColor = bright.cgColor
+        return layer
+    }
+
+    /// Three squares turned against each other inside a circle.
+    private static func star() -> CALayer {
+        let path = CGMutablePath()
+        path.addEllipse(in: circle(50))
+        for turn in 0..<3 {
+            path.addLines(between: (0..<4).map { point(50, (CGFloat($0) / 4 + CGFloat(turn) / 12) * 2 * .pi) })
+            path.closeSubpath()
+        }
+        return glowing(path, width: 0.9, opacity: 0.85)
+    }
+
+    /// A short and a long clock hand, outside the middle that belongs to the pointer.
+    private static func hands() -> CALayer {
+        let path = CGMutablePath()
+        for (angle, length) in [(CGFloat.pi / 2, CGFloat(70)), (-CGFloat.pi / 5, 52)] {
+            path.move(to: point(30, angle - 0.07))
+            path.addLine(to: point(length, angle))
+            path.addLine(to: point(30, angle + 0.07))
+            path.closeSubpath()
+        }
+        let layer = glowing(path, width: 1, opacity: 1)
+        (layer.sublayers?.last as? CAShapeLayer)?.fillColor = bright.cgColor
+        return layer
+    }
+
+    /// `path` as a thin bright line over a wide faint one, which looks like a glow and costs no blur.
+    private static func glowing(_ path: CGPath, width: CGFloat, opacity: Float) -> CALayer {
+        let layer = CALayer()
+        layer.frame = CGRect(x: 0, y: 0, width: size, height: size)
+        layer.opacity = opacity
+        for (extra, color) in [(5.0, emerald.withAlphaComponent(0.14)), (2.2, emerald.withAlphaComponent(0.4)), (0, bright)] {
+            let line = CAShapeLayer()
+            line.frame = layer.bounds
+            line.path = path
+            line.fillColor = nil
+            line.strokeColor = color.cgColor
+            line.lineWidth = width + extra
+            line.lineJoin = .round
+            line.contentsScale = 2
+            layer.addSublayer(line)
+        }
+        return layer
+    }
+
+    private static func circle(_ radius: CGFloat) -> CGRect {
+        CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
+    }
+
+    private static func point(_ radius: CGFloat, _ angle: CGFloat) -> CGPoint {
+        CGPoint(x: center.x + radius * cos(angle), y: center.y + radius * sin(angle))
+    }
+
+    private static func tinted(_ image: CGImage, _ color: NSColor) -> CGImage? {
+        let rect = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        guard let ctx = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.draw(image, in: rect)
+        ctx.setBlendMode(.sourceIn)
+        ctx.setFillColor(color.cgColor)
+        ctx.fill(rect)
+        return ctx.makeImage()
     }
 
     /// A soft white dot that the emitter tints.

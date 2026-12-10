@@ -4,12 +4,23 @@ import ApplicationServices
 /// Puts text into the app in front by pasting it, then restores what was on the clipboard.
 @MainActor
 enum TextInserter {
-    /// Returns false when macOS doesn't let Beacon press keys yet. It then asks for the permission
-    /// and leaves the text on the clipboard.
+    /// Whether macOS lets Beacon press ⌘V for you.
+    static var isAllowed: Bool { CGPreflightPostEventAccess() || AXIsProcessTrusted() }
+
+    /// Asks for the permission and opens its page in System Settings. Since macOS 27.3 that page is
+    /// "System & App Protection Override"; the Accessibility list only takes assistive apps.
+    static func requestPermission() {
+        CGRequestPostEventAccess()
+        _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    /// Returns false when pasting isn't allowed; the text is then left on the clipboard.
     static func insert(_ text: String) -> Bool {
         let board = NSPasteboard.general
-        let prompt = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        guard AXIsProcessTrustedWithOptions(prompt) else {
+        guard isAllowed else {
             board.clearContents()
             board.setString(text, forType: .string)
             return false

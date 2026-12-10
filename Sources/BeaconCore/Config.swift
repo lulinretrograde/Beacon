@@ -109,7 +109,8 @@ public struct Config: Equatable, Sendable {
     # Press to start talking, press again to insert the text: into Beacon's search field when it is
     # open, otherwise into the app you are in. Escape cancels. Speech is turned into text on this Mac;
     # the model (about 630 MB) is downloaded on first use. "" turns dictation off.
-    hotkey = "alt+shift+space"
+    # macOS uses alt+cmd+space for "Show Finder search window"; turn that off next to the Spotlight shortcut.
+    hotkey = "alt+cmd+space"
 
     [appearance]
     # Raycast's default window: 750x474, centered, its top edge top_offset points below the screen top.
@@ -231,6 +232,8 @@ public enum ConfigLocation {
     }
 
     public static var file: URL { directory.appendingPathComponent("config.toml") }
+
+    public static var fillerWordsFile: URL { directory.appendingPathComponent("filler-words.txt") }
 
     public static var usageFile: URL {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
