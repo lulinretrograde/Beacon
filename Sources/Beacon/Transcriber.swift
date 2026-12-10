@@ -1,3 +1,4 @@
+import BeaconCore
 import FluidAudio
 import Foundation
 
@@ -37,6 +38,14 @@ actor Transcriber {
         let manager = try await load()
         var state = TdtDecoderState.make()
         return Self.clean(try await manager.transcribe(samples, decoderState: &state).text)
+    }
+
+    /// The same, word by word, with the times in seconds.
+    func words(_ samples: [Float]) async throws -> [LiveWord] {
+        let manager = try await load()
+        var state = TdtDecoderState.make()
+        let result = try await manager.transcribe(samples, decoderState: &state)
+        return buildWordTimings(from: result.tokenTimings ?? []).map { LiveWord($0.word, start: $0.startTime, end: $0.endTime) }
     }
 
     func transcribe(_ file: URL) async throws -> String {

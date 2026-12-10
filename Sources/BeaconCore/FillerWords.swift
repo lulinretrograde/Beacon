@@ -41,11 +41,7 @@ public struct FillerWords: Equatable, Sendable {
 
     /// `text` without the fillers, with commas and capitals put right around the gaps.
     public func remove(from text: String) -> String {
-        let language = Self.language(of: text)
-        let active = words.filter { word in
-            guard let language, let real = Self.realWords[word.lowercased()] else { return true }
-            return !real.contains(language)
-        }
+        let active = active(in: text)
         guard !active.isEmpty else { return text }
 
         // Longest first, so that a phrase wins over a word it starts with.
@@ -84,7 +80,9 @@ public struct FillerWords: Equatable, Sendable {
             } else if let mark = text[after].first(where: { $0 != "," }) {
                 while out.last?.isWhitespace == true { out.removeLast() }
                 out.append(mark)
-            } else if !before.isEmpty {
+            } else if !before.isEmpty, text[after].isEmpty || Self.isOneWordSentence(out) {
+                // Commas on both sides only set the filler apart: "and, um, then" is "and then".
+                // After an opening word they belong there: "So, um, I think".
                 out.append(",")
             }
         }
@@ -92,11 +90,31 @@ public struct FillerWords: Equatable, Sendable {
         return out.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private static func isOneWordSentence(_ text: String) -> Bool {
+        let sentence = text.split { ".!?…".contains($0) }.last ?? ""
+        return sentence.split(whereSeparator: \.isWhitespace).count == 1
+    }
+
+    /// The words that are fillers in the language of `text`.
+    private func active(in text: String) -> [String] {
+        let language = Self.language(of: text)
+        return words.filter { word in
+            guard let language, let real = Self.realWords[word.lowercased()] else { return true }
+            return !real.contains(language)
+        }
+    }
+
+    /// The same, each split into lowercase words, longest first.
+    func phrases(in text: String) -> [[String]] {
+        active(in: text).map { $0.lowercased().split(separator: " ").map(String.init) }.sorted { $0.count > $1.count }
+    }
+
     /// The fillers are left out: a few "um"s alone make English look Portuguese.
     private static func language(of text: String) -> NLLanguage? {
         let rest = text.split { !$0.isLetter }.filter { realWords[$0.lowercased()] == nil }
         let recognizer = NLLanguageRecognizer()
         recognizer.processString(rest.joined(separator: " "))
-        return recognizer.dominantLanguage
+        // Below this the guess is little more than a coin toss, as with a lone "so".
+        return recognizer.languageHypotheses(withMaximum: 1).first { $0.value >= 0.8 }?.key
     }
 }

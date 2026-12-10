@@ -18,7 +18,6 @@ struct Theme {
     let footerHeight: CGFloat
     let iconSize: CGFloat
     let visibleRows: Int
-    static let errorColor = NSColor(srgbRed: 0.90, green: 0.49, blue: 0.50, alpha: 1)
 
     init(_ a: Config.Appearance) {
         config = a

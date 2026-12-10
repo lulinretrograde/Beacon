@@ -30,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if snapshotPath == nil, quitIfAlreadyRunning() { return }
+        if snapshotPath == nil { addNewSettings() }
         let error = loadConfig()
 
         panel = LauncherPanel(config: config, catalog: catalog, icons: icons)
@@ -45,10 +46,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.icons.preload(self.catalog.apps.map(\.path))
             self.panel.reload(keepSelection: true)
         }
-        catalog.rankByUsage = config.search.rankByUsage
-        catalog.rescan(roots: config.search.paths, maxDepth: config.search.maxDepth)
+        catalog.apply(config.search)
 
-        setUpStatusItem()
+        applyStatusItem()
         registerHotKey()
         registerDictationHotKey()
         watchConfig()
@@ -86,6 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func launch(_ app: AppItem) {
         catalog.recordLaunch(app)
+        if let command = Command(app) { return run(command) }
         let cfg = NSWorkspace.OpenConfiguration()
         cfg.activates = true
         NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: app.path), configuration: cfg) { _, error in
@@ -100,6 +101,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    private func run(_ command: Command) {
+        switch command {
+        case .fillerWords: editFillerWords()
+        case .config: openConfig()
+        case .allowPasting: allowPasting()
+        case .reload: reloadEverything()
+        case .quit: NSApp.terminate(nil)
+        }
+    }
+
+    /// Opening Beacon.app while it runs shows it, another way in without the menu bar icon.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        panel.present()
+        return false
+    }
+
     /// Only one Beacon at a time: a second copy started from the bundle leaves.
     private func quitIfAlreadyRunning() -> Bool {
         guard let id = Bundle.main.bundleIdentifier else { return false }
@@ -111,6 +128,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     // MARK: Config
+
+    /// Writes settings that are new in this version into the config file, once, so that they can be
+    /// found there. The file as it was stays next to it as config.toml.bak.
+    private func addNewSettings() {
+        let defaults = UserDefaults.standard, key = "offeredSettings"
+        let known = Set(defaults.stringArray(forKey: key) ?? [])
+        guard let url = try? ConfigLocation.ensureExists(), let text = try? String(contentsOf: url, encoding: .utf8),
+              (try? Config.parse(text)) != nil else { return } // a broken file is tried again next time
+        if let new = ConfigUpdate.addingMissing(to: text, known: known) {
+            do {
+                try text.write(to: url.appendingPathExtension("bak"), atomically: true, encoding: .utf8)
+                // Through a link, so that a config kept in a dotfiles folder stays linked.
+                try new.write(to: url.resolvingSymlinksInPath(), atomically: true, encoding: .utf8)
+            } catch {
+                NSLog("Beacon: adding new settings: \(error)")
+                return
+            }
+        }
+        defaults.set(ConfigUpdate.allSettings, forKey: key)
+    }
 
     /// Loads the config file; on an error keeps the config in use and returns the message.
     @discardableResult
@@ -134,10 +171,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.showError(error)
         guard error == nil else { return }
         if config.hotkey != old.hotkey { registerHotKey() }
-        if config.dictation != old.dictation { registerDictationHotKey() }
+        if config.dictation.hotkey != old.dictation.hotkey { registerDictationHotKey() }
+        if config.showMenuBarIcon != old.showMenuBarIcon { applyStatusItem() }
         if config.search != old.search {
-            catalog.rankByUsage = config.search.rankByUsage
-            catalog.rescan(roots: config.search.paths, maxDepth: config.search.maxDepth)
+            catalog.apply(config.search)
             watchApps()
         }
         if config.launchAtLogin != old.launchAtLogin { applyLoginItem() }
@@ -158,7 +195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         appWatcher = FileWatcher(paths: config.search.paths, latency: 2) { [weak self] in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                self.catalog.rescan(roots: self.config.search.paths, maxDepth: self.config.search.maxDepth)
+                self.catalog.apply(self.config.search)
             }
         }
     }
@@ -177,7 +214,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         reloadConfig()
         registerHotKey()
         registerDictationHotKey()
-        catalog.rescan(roots: config.search.paths, maxDepth: config.search.maxDepth)
+        catalog.apply(config.search)
     }
 
     // MARK: Hotkey
@@ -218,6 +255,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     // MARK: Menu bar
+
+    private func applyStatusItem() {
+        if config.showMenuBarIcon, statusItem == nil { setUpStatusItem() }
+        if !config.showMenuBarIcon, let item = statusItem {
+            NSStatusBar.system.removeStatusItem(item)
+            statusItem = nil
+        }
+    }
 
     private func setUpStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)

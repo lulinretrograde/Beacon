@@ -30,25 +30,28 @@ prefixes, word beginnings (`sys set`, `vsc`), substrings and loose spellings. Ru
 
 ## Dictation
 
-Press **⌥⌘Space**, talk, press it again. The text goes into Beacon's search field when Beacon is open, otherwise
-into the app you are in. ⎋ cancels. While it listens, a green time spell turns around the mouse pointer and moves
-with your voice; it runs backwards while the words are worked out.
+Press **⌥⌘Space**, talk, press it again. The words are typed as you speak, about half a second behind: into Beacon's
+search field when Beacon is open, otherwise into the app you are in. ⎋ stops without the rest. If you switch to
+another app, typing waits until you are back. `live = false` inserts everything at once at the end instead.
+
+While it listens, a time spell turns around the mouse pointer and moves with your voice; it runs backwards while the
+last words are worked out. Its color, size, speed and sparks are under `[effect]`.
 
 macOS uses ⌥⌘Space for "Show Finder search window"; turn that off next to the Spotlight shortcut. Or set `hotkey`
 under `[dictation]` to another shortcut, or to `""` to turn dictation off.
 
-Fillers like "um" are taken out. Menu bar icon › Filler Words… changes the list, which is saved in
-`~/.config/beacon/filler-words.txt`.
+Fillers like "um" are left out. Type "filler" in Beacon, or choose menu bar icon › Filler Words…, to change the list,
+which is saved in `~/.config/beacon/filler-words.txt`.
 
 Speech is recognized on your Mac by [Parakeet Ultra](https://huggingface.co/moondream/parakeet-ultra), Moondream's
 further training of NVIDIA's [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) (CC BY 4.0),
 through [FluidAudio](https://github.com/FluidInference/FluidAudio). It detects the language among 25 European ones.
 The first use downloads the model (about 630 MB) from Hugging Face; after that nothing needs the network.
 
-macOS asks for the microphone. Pasting into other apps needs a second permission: choose menu bar icon › Allow
-Pasting…, and turn on Beacon in the list that opens. Since macOS 27.3 that list is called System & App Protection
-Override, before that Accessibility. Without it the text is left on the clipboard. Beacon.app is signed ad hoc, so
-macOS may ask again after each `make install`.
+macOS asks for the microphone. Typing into other apps needs a second permission: type "allow pasting" in Beacon, and
+turn on Beacon in the list that opens. Since macOS 27.3 that list is called System & App Protection Override, before
+that Accessibility. Without it the text is left on the clipboard. Beacon.app is signed ad hoc, so macOS may ask again
+after each `make install`.
 
 `beacon --transcribe FILE` prints the speech in an audio file as text.
 
@@ -59,6 +62,12 @@ Needs macOS 14 and Apple silicon.
 `~/.config/beacon/config.toml` (or `$XDG_CONFIG_HOME/beacon/config.toml`) is written with every default and
 its comments on first start. Changes apply as soon as you save. Errors show in the footer, and the last
 good config stays in use.
+
+Settings that are new in a version are added to your file once, with their comments; nothing in it is changed, and the
+file as it was stays next to it as `config.toml.bak`.
+
+`show_menu_bar_icon = false` hides the menu bar icon. Beacon's commands are then still there: type "beacon" to find
+its config, filler words, reload and quit.
 
 ## Layout
 

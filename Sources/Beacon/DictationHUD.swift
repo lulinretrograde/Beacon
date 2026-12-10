@@ -89,6 +89,6 @@ private final class PillView: NSView {
         (text as NSString).draw(
             in: NSRect(x: x, y: floor((bounds.height - lineH) / 2), width: max(0, bounds.width - x - bounds.height / 2 + 2), height: lineH),
             withAttributes: [.font: theme.footerFont, .paragraphStyle: style,
-                             .foregroundColor: isError ? Theme.errorColor : a.foreground.nsColor])
+                             .foregroundColor: isError ? a.error.nsColor : a.foreground.nsColor])
     }
 }

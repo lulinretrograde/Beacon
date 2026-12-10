@@ -7,14 +7,25 @@ final class AppCatalog {
     private(set) var apps: [AppItem] = []
     private var usage = UsageRanker.load(from: ConfigLocation.usageFile)
     var rankByUsage = true
+    /// Names of apps to leave out.
+    private var exclude: Set<String> = []
+    private var commands: [AppItem] = []
     /// Runs after a rescan found a different set of apps.
     var onChange: (() -> Void)?
 
     init() { usage.prune() }
 
-    func rescan(roots: [String], maxDepth: Int) {
+    func apply(_ search: Config.Search) {
+        rankByUsage = search.rankByUsage
+        exclude = Set(search.exclude.map { $0.lowercased() })
+        commands = search.commands ? Command.allCases.map(\.item) : []
+        rescan(roots: search.paths, maxDepth: search.maxDepth)
+    }
+
+    private func rescan(roots: [String], maxDepth: Int) {
+        let exclude = exclude
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let found = AppScanner.scan(roots: roots, maxDepth: maxDepth)
+            let found = AppScanner.scan(roots: roots, maxDepth: maxDepth).filter { !exclude.contains($0.name.lowercased()) }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard let self, found != self.apps else { return }
@@ -31,7 +42,7 @@ final class AppCatalog {
         let now = Date()
         if q.isEmpty { return rankByUsage ? usage.ordered(apps, now: now, key: \.path) : apps }
         let usage = self.usage, byUsage = rankByUsage
-        return FuzzyMatcher.rank(q, apps, name: \.name, boost: { byUsage ? usage.boost($0.path, now: now) : 0 })
+        return FuzzyMatcher.rank(q, apps + commands, name: \.name, boost: { byUsage ? usage.boost($0.path, now: now) : 0 })
     }
 
     func recordLaunch(_ app: AppItem) {

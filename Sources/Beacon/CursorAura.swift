@@ -1,4 +1,5 @@
 import AppKit
+import BeaconCore
 
 /// A green time spell around the mouse pointer while dictation runs: clock rings, star signs and
 /// orbits that swell and throw sparks with the voice, and run backwards, fast, while the words are
@@ -9,12 +10,15 @@ final class CursorAura {
     enum Mode { case listening, transcribing }
 
     private let window: NSPanel
-    private let view = AuraView(frame: NSRect(x: 0, y: 0, width: AuraView.size, height: AuraView.size))
+    private var view: AuraView
+    private var effect: Config.Effect
     private var link: CADisplayLink?
     /// Counts shows, so that a fade that ends late doesn't hide a newer ring.
     private var shows = 0
 
-    init() {
+    init(_ effect: Config.Effect) {
+        self.effect = effect
+        view = AuraView(effect)
         window = NSPanel(contentRect: view.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         window.level = .popUpMenu // above Beacon's own panel
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
@@ -28,7 +32,18 @@ final class CursorAura {
         window.contentView = view
     }
 
+    /// Takes effect the next time the ring shows.
+    func apply(_ new: Config.Effect) {
+        guard new != effect else { return }
+        effect = new
+        if link != nil { tearDown() }
+        view = AuraView(new)
+        window.setContentSize(view.frame.size)
+        window.contentView = view
+    }
+
     func show(_ mode: Mode) {
+        guard effect.enabled else { return }
         shows += 1
         follow()
         window.orderFrontRegardless()
@@ -47,16 +62,20 @@ final class CursorAura {
         let show = shows
         view.fadeOut { [weak self] in
             guard let self, self.shows == show else { return }
-            self.link?.invalidate()
-            self.link = nil
-            self.window.orderOut(nil)
-            self.view.stop()
+            self.tearDown()
         }
+    }
+
+    private func tearDown() {
+        link?.invalidate()
+        link = nil
+        window.orderOut(nil)
+        view.stop()
     }
 
     @objc private func follow() {
         let mouse = NSEvent.mouseLocation
-        window.setFrameOrigin(NSPoint(x: mouse.x - AuraView.size / 2, y: mouse.y - AuraView.size / 2))
+        window.setFrameOrigin(NSPoint(x: mouse.x - window.frame.width / 2, y: mouse.y - window.frame.height / 2))
     }
 }
 
@@ -64,8 +83,10 @@ final class AuraView: NSView {
     static let size: CGFloat = 240
     private static let center = CGPoint(x: size / 2, y: size / 2)
 
-    private static let emerald = NSColor(srgbRed: 0.05, green: 0.78, blue: 0.38, alpha: 1)
-    private static let bright = NSColor(srgbRed: 0.45, green: 1.00, blue: 0.62, alpha: 1)
+    private let effect: Config.Effect
+    private let glow: NSColor
+    /// The thin lines: the same color, nearly white-hot.
+    private let bright: NSColor
 
     /// One layer that turns, with the seconds a turn takes while listening; negative is clockwise.
     private struct Turning {
@@ -79,8 +100,12 @@ final class AuraView: NSView {
     private let sparks = CAEmitterLayer()
     private var turning: [Turning] = []
 
-    override init(frame: NSRect) {
-        super.init(frame: frame)
+    init(_ effect: Config.Effect) {
+        self.effect = effect
+        glow = effect.color.nsColor
+        bright = glow.blended(withFraction: 0.42, of: .white) ?? glow
+        let side = Self.size * CGFloat(effect.size)
+        super.init(frame: NSRect(x: 0, y: 0, width: side, height: side))
         wantsLayer = true
         let bounds = CGRect(x: 0, y: 0, width: Self.size, height: Self.size)
         stage.frame = bounds
@@ -91,14 +116,14 @@ final class AuraView: NSView {
         halo.startPoint = CGPoint(x: 0.5, y: 0.5)
         halo.endPoint = CGPoint(x: 1, y: 1)
         // Clear in the middle, so that what is under the pointer stays readable.
-        halo.colors = [0, 0.05, 0.38, 0.16, 0.05, 0].map { Self.emerald.withAlphaComponent($0).cgColor }
+        halo.colors = [0, 0.05, 0.38, 0.16, 0.05, 0].map { glow.withAlphaComponent($0).cgColor }
         halo.locations = [0, 0.16, 0.36, 0.58, 0.78, 1]
         stage.addSublayer(halo)
 
-        add(Self.clockRing(), seconds: -24)
-        add(Self.signRing(), seconds: 18)
-        add(Self.star(), seconds: -11)
-        add(Self.hands(), seconds: -5)
+        add(clockRing(), seconds: -24)
+        add(signRing(), seconds: 18)
+        add(star(), seconds: -11)
+        add(hands(), seconds: -5)
         addOrbit(tilt: 1.15, around: (1, 0.35), seconds: 3.2)
         addOrbit(tilt: 1.15, around: (-0.35, 1), seconds: -4.1)
 
@@ -109,7 +134,7 @@ final class AuraView: NSView {
         sparks.emitterMode = .outline
         sparks.renderMode = .additive
         sparks.birthRate = 0
-        sparks.emitterCells = [Self.emerald, Self.bright].map { color in
+        sparks.emitterCells = [glow, bright].map { color in
             let cell = CAEmitterCell()
             cell.contents = Self.sparkImage
             cell.color = color.cgColor
@@ -126,7 +151,13 @@ final class AuraView: NSView {
             return cell
         }
         stage.addSublayer(sparks)
-        layer?.addSublayer(stage)
+        // The parts are laid out for the standard size and scaled as a whole.
+        let zoom = CALayer()
+        zoom.anchorPoint = .zero
+        zoom.bounds = bounds
+        zoom.transform = CATransform3DMakeScale(CGFloat(effect.size), CGFloat(effect.size), 1)
+        zoom.addSublayer(stage)
+        layer?.addSublayer(zoom)
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -150,7 +181,7 @@ final class AuraView: NSView {
             stage.transform = CATransform3DMakeScale(scale, scale, 1)
             halo.opacity = Float(0.6 + 0.4 * level)
         }
-        sparks.birthRate = Self.calm ? 0 : Float(0.12 + 1.5 * level)
+        sparks.birthRate = Self.calm || !effect.sparks ? 0 : Float(0.12 + 1.5 * level)
     }
 
     func fadeOut(then done: @escaping @MainActor () -> Void) {
@@ -180,6 +211,7 @@ final class AuraView: NSView {
 
     /// Turns every part from where it is now; a negative speed runs time backwards.
     private func turn(speed: Double) {
+        let speed = speed * effect.speed
         for part in turning {
             let from = part.layer.presentation()?.value(forKeyPath: "transform.rotation.z") as? Double ?? 0
             part.layer.removeAllAnimations()
@@ -204,9 +236,9 @@ final class AuraView: NSView {
     private func addOrbit(tilt: CGFloat, around axis: (CGFloat, CGFloat), seconds: Double) {
         let path = CGMutablePath()
         path.addEllipse(in: Self.circle(66))
-        let orbit = Self.glowing(path, width: 0.8, opacity: 0.6)
+        let orbit = glowing(path, width: 0.8, opacity: 0.6)
         let bead = CALayer()
-        bead.contents = Self.sparkImage.flatMap { Self.tinted($0, Self.bright) }
+        bead.contents = Self.sparkImage.flatMap { Self.tinted($0, bright) }
         bead.frame = CGRect(x: Self.center.x + 66 - 7, y: Self.center.y - 7, width: 14, height: 14)
         orbit.addSublayer(bead)
 
@@ -219,20 +251,20 @@ final class AuraView: NSView {
     }
 
     /// Two circles with sixty marks between them, every fifth one longer.
-    private static func clockRing() -> CALayer {
+    private func clockRing() -> CALayer {
         let path = CGMutablePath()
-        path.addEllipse(in: circle(78))
-        path.addEllipse(in: circle(70))
+        path.addEllipse(in: Self.circle(78))
+        path.addEllipse(in: Self.circle(70))
         for i in 0..<60 {
             let angle = CGFloat(i) * .pi / 30
-            path.move(to: point(78, angle))
-            path.addLine(to: point(i % 5 == 0 ? 70 : 75, angle))
+            path.move(to: Self.point(78, angle))
+            path.addLine(to: Self.point(i % 5 == 0 ? 70 : 75, angle))
         }
         return glowing(path, width: 0.9, opacity: 0.9)
     }
 
     /// The signs of the sun, the moon and the planets around a circle.
-    private static func signRing() -> CALayer {
+    private func signRing() -> CALayer {
         let path = CGMutablePath()
         let font = CTFontCreateWithName("Apple Symbols" as CFString, 15, nil)
         let signs = Array("☉☽☿♀♁♂♃♄♅♆☉☽☿♀♁♂♃♄♅♆").map(String.init)
@@ -243,7 +275,7 @@ final class AuraView: NSView {
                   let outline = CTFontCreatePathForGlyph(font, glyphs[0], nil) else { continue }
             let box = outline.boundingBox
             let angle = CGFloat(i) / CGFloat(signs.count) * 2 * .pi
-            let spot = point(60, angle)
+            let spot = Self.point(60, angle)
             let place = CGAffineTransform(translationX: -box.midX, y: -box.midY)
                 .concatenating(CGAffineTransform(rotationAngle: angle - .pi / 2))
                 .concatenating(CGAffineTransform(translationX: spot.x, y: spot.y))
@@ -255,23 +287,23 @@ final class AuraView: NSView {
     }
 
     /// Three squares turned against each other inside a circle.
-    private static func star() -> CALayer {
+    private func star() -> CALayer {
         let path = CGMutablePath()
-        path.addEllipse(in: circle(50))
+        path.addEllipse(in: Self.circle(50))
         for turn in 0..<3 {
-            path.addLines(between: (0..<4).map { point(50, (CGFloat($0) / 4 + CGFloat(turn) / 12) * 2 * .pi) })
+            path.addLines(between: (0..<4).map { Self.point(50, (CGFloat($0) / 4 + CGFloat(turn) / 12) * 2 * .pi) })
             path.closeSubpath()
         }
         return glowing(path, width: 0.9, opacity: 0.85)
     }
 
     /// A short and a long clock hand, outside the middle that belongs to the pointer.
-    private static func hands() -> CALayer {
+    private func hands() -> CALayer {
         let path = CGMutablePath()
         for (angle, length) in [(CGFloat.pi / 2, CGFloat(70)), (-CGFloat.pi / 5, 52)] {
-            path.move(to: point(30, angle - 0.07))
-            path.addLine(to: point(length, angle))
-            path.addLine(to: point(30, angle + 0.07))
+            path.move(to: Self.point(30, angle - 0.07))
+            path.addLine(to: Self.point(length, angle))
+            path.addLine(to: Self.point(30, angle + 0.07))
             path.closeSubpath()
         }
         let layer = glowing(path, width: 1, opacity: 1)
@@ -280,11 +312,11 @@ final class AuraView: NSView {
     }
 
     /// `path` as a thin bright line over a wide faint one, which looks like a glow and costs no blur.
-    private static func glowing(_ path: CGPath, width: CGFloat, opacity: Float) -> CALayer {
+    private func glowing(_ path: CGPath, width: CGFloat, opacity: Float) -> CALayer {
         let layer = CALayer()
-        layer.frame = CGRect(x: 0, y: 0, width: size, height: size)
+        layer.frame = CGRect(x: 0, y: 0, width: Self.size, height: Self.size)
         layer.opacity = opacity
-        for (extra, color) in [(5.0, emerald.withAlphaComponent(0.14)), (2.2, emerald.withAlphaComponent(0.4)), (0, bright)] {
+        for (extra, color) in [(5.0, glow.withAlphaComponent(0.14)), (2.2, glow.withAlphaComponent(0.4)), (0, bright)] {
             let line = CAShapeLayer()
             line.frame = layer.bounds
             line.path = path
@@ -292,7 +324,7 @@ final class AuraView: NSView {
             line.strokeColor = color.cgColor
             line.lineWidth = width + extra
             line.lineJoin = .round
-            line.contentsScale = 2
+            line.contentsScale = 2 * CGFloat(max(1, effect.size))
             layer.addSublayer(line)
         }
         return layer

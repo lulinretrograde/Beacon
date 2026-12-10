@@ -17,12 +17,16 @@ enum TextInserter {
         }
     }
 
+    static func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
     /// Returns false when pasting isn't allowed; the text is then left on the clipboard.
     static func insert(_ text: String) -> Bool {
         let board = NSPasteboard.general
         guard isAllowed else {
-            board.clearContents()
-            board.setString(text, forType: .string)
+            copy(text)
             return false
         }
 

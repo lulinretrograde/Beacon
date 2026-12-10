@@ -43,16 +43,26 @@ final class IconCache: @unchecked Sendable {
         if px == pixels { images[path] = image }
     }
 
+    private static func symbol(_ command: Command) -> NSImage? {
+        NSImage(systemSymbolName: command.symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 64, weight: .regular).applying(.init(paletteColors: [.systemGray])))
+    }
+
     private static func render(_ path: String, _ px: Int) -> CGImage? {
         guard px > 0 else { return nil }
-        let icon = NSWorkspace.shared.icon(forFile: path)
+        let icon = Command(path: path).flatMap(symbol) ?? NSWorkspace.shared.icon(forFile: path)
         guard let ctx = CGContext(data: nil, width: px, height: px, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         ctx.interpolationQuality = .high
         let previous = NSGraphicsContext.current
         NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
-        icon.draw(in: NSRect(x: 0, y: 0, width: px, height: px), from: .zero, operation: .copy, fraction: 1)
+        var rect = NSRect(x: 0, y: 0, width: px, height: px)
+        if icon.size.width != icon.size.height { // symbols have shapes of their own
+            let scale = CGFloat(px) / max(icon.size.width, icon.size.height)
+            rect = rect.insetBy(dx: (rect.width - icon.size.width * scale) / 2, dy: (rect.height - icon.size.height * scale) / 2)
+        }
+        icon.draw(in: rect, from: .zero, operation: .copy, fraction: 1)
         NSGraphicsContext.current = previous
         return ctx.makeImage()
     }

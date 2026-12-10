@@ -227,7 +227,8 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate {
 
     private func position() {
         let mouse = NSEvent.mouseLocation
-        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main
+        let underMouse = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) }
+        guard let screen = (config.openOn == .mouse ? underMouse : nil) ?? NSScreen.main
         else { return }
         let a = config.appearance
         let f = screen.frame
@@ -293,7 +294,7 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate {
             guard index < results.count else { row.clear(); continue }
             let app = results[index]
             let isRunning = running.contains(app.path)
-            row.show(RowModel(title: app.name, kind: "Application", highlighted: isRunning,
+            row.show(RowModel(title: app.name, kind: Command(app) == nil ? "Application" : "Command", highlighted: isRunning,
                               icon: config.appearance.showIcons ? icons.icon(for: app.path) : nil),
                      selected: index == selected)
         }
@@ -371,14 +372,12 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate {
         if hit(k.previous) { move(-1, wrap: true); return true }
         if hit(k.launch) { launchSelected(); return true }
         if hit(k.reveal) {
-            if results.indices.contains(selected) { let app = results[selected]; dismiss(); onReveal?(app) }
+            if results.indices.contains(selected) { let app = results[selected]; dismiss(); if Command(app) == nil { onReveal?(app) } }
             return true
         }
-        switch (event.keyCode, mods) {
-        case (121, []): move(rows.count, wrap: false); return true   // page down
-        case (116, []): move(-rows.count, wrap: false); return true  // page up
-        case (43, [.command]): dismiss(); onOpenConfig?(); return true // cmd+,
-        default: return false
-        }
+        if hit(k.pageDown) { move(rows.count, wrap: false); return true }
+        if hit(k.pageUp) { move(-rows.count, wrap: false); return true }
+        if hit(k.config) { dismiss(); onOpenConfig?(); return true }
+        return false
     }
 }

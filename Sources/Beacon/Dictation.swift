@@ -7,20 +7,25 @@ import BeaconCore
 final class Dictation {
     private enum State { case idle, preparing, listening, transcribing }
 
-    var config: Config
+    var config: Config { didSet { aura.apply(config.effect) } }
     private let panel: LauncherPanel
     private let transcriber = Transcriber()
     private let hud = DictationHUD()
-    private let aura = CursorAura()
+    private let aura: CursorAura
     private var state = State.idle
     private var recorder: Recorder?
     private var work: Task<Void, Never>?
     private var escape: HotKey?
     private var startedInPanel = false
+    /// Reads along while you talk, when live typing is on and possible.
+    private var reading: Task<Void, Never>?
+    private var session = LiveSession()
+    private var typer: LiveTyper?
 
     init(panel: LauncherPanel, config: Config) {
         self.panel = panel
         self.config = config
+        aura = CursorAura(config.effect)
     }
 
     func toggle() {
@@ -87,8 +92,67 @@ final class Dictation {
         escape = (try? KeyCombo(parsing: "escape")).flatMap { HotKey($0) { [weak self] in self?.cancel() } }
         hud.hide()
         aura.show(.listening)
-        // Ready by the time the talking is done; a failure shows up when transcribing.
-        Task { [transcriber] in _ = try? await transcriber.load() }
+        session = LiveSession()
+        typer = nil
+        if config.dictation.live, startedInPanel || TextInserter.isAllowed {
+            if !startedInPanel { typer = LiveTyper() }
+            reading = Task { await readAlong(recorder) }
+        } else {
+            // Ready by the time the talking is done; a failure shows up when transcribing.
+            Task { [transcriber] in _ = try? await transcriber.load() }
+        }
+    }
+
+    private var fillers: FillerWords { config.dictation.removeFillers ? .load() : FillerWords([]) }
+
+    private func readAlong(_ recorder: Recorder) async {
+        let fillers = fillers
+        while !Task.isCancelled {
+            do {
+                var next = session
+                let text = try await next.step(recorder.recorded(from: next.offset), transcriber: transcriber, fillers: fillers)
+                // A reading that was cancelled half-way is taken again by the final one.
+                guard !Task.isCancelled else { return }
+                session = next
+                add(text)
+            } catch {
+                NSLog("Beacon: live dictation: \(error)") // the final reading reports what is wrong
+            }
+            try? await Task.sleep(for: .milliseconds(60))
+        }
+    }
+
+    private func add(_ text: String) {
+        if let typer { typer.type(text) } else if !text.isEmpty { panel.insert(text) }
+    }
+
+    /// The last words, and the end of the sentence.
+    private func finishLive(_ recorder: Recorder) async throws {
+        var session = session
+        let text = try await session.step(recorder.recorded(from: session.offset), transcriber: transcriber, fillers: fillers, final: true)
+        await modifiersReleased()
+        guard !Task.isCancelled else { return }
+        let typer = typer, whole = session.transcript.text, inPanel = startedInPanel
+        end()
+        guard !whole.isEmpty else { return show("Didn't hear anything", hideAfter: 2) }
+        if inPanel {
+            // The end of a sentence would only get in the way of the search.
+            let added = DictatedText.searchQuery(from: text)
+            if !added.isEmpty { panel.insert((text.hasPrefix(" ") ? " " : "") + added) }
+        } else if let typer {
+            typer.type(text + (config.dictation.trailingSpace ? " " : ""))
+            if !typer.waiting.isEmpty {
+                TextInserter.copy(typer.waiting.trimmingCharacters(in: .whitespaces))
+                show("You switched apps: the rest is copied, press ⌘V", hideAfter: 5)
+            }
+        }
+    }
+
+    /// The stop shortcut may still be held down, and would turn typed text into shortcuts.
+    private func modifiersReleased() async {
+        for _ in 0..<50 where !NSEvent.modifierFlags.intersection([.command, .option, .control]).isEmpty {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
     }
 
     private func finish() {
@@ -102,8 +166,15 @@ final class Dictation {
             let samples = recorder.stop()
             self.recorder = nil
             do {
+                if let reading {
+                    reading.cancel()
+                    await reading.value
+                    guard !Task.isCancelled else { return }
+                    return try await finishLive(recorder)
+                }
                 // The model needs a moment of audio; anything shorter is an accidental press.
-                let text = samples.count < Int(Recorder.sampleRate * 0.3) ? "" : FillerWords.load().remove(from: try await transcriber.transcribe(samples))
+                let text = samples.count < Int(Recorder.sampleRate * 0.3) ? "" : fillers.remove(from: try await transcriber.transcribe(samples))
+                await modifiersReleased()
                 guard !Task.isCancelled else { return }
                 end()
                 deliver(text)
@@ -118,8 +189,8 @@ final class Dictation {
         guard !text.isEmpty else { return show("Didn't hear anything", hideAfter: 2) }
         if startedInPanel || panel.isKeyWindow {
             panel.insert(DictatedText.searchQuery(from: text))
-        } else if !TextInserter.insert(text) {
-            show("Copied, press ⌘V. To have it pasted for you: menu bar icon › Allow Pasting…", hideAfter: 6)
+        } else if !TextInserter.insert(text + (config.dictation.trailingSpace ? " " : "")) {
+            show("Copied, press ⌘V. To have it typed for you, open Beacon and run \"Allow Pasting\"", hideAfter: 6)
         }
     }
 
@@ -134,6 +205,9 @@ final class Dictation {
     }
 
     private func end() {
+        reading?.cancel()
+        reading = nil
+        typer = nil
         recorder?.stop()
         recorder = nil
         escape?.unregister()

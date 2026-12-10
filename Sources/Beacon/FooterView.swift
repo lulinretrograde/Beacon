@@ -43,7 +43,7 @@ final class FooterView: NSView {
         }
 
         guard !message.isEmpty else { return }
-        let color = messageIsError ? Theme.errorColor : a.dimmed.nsColor
+        let color = messageIsError ? a.error.nsColor : a.dimmed.nsColor
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byTruncatingTail
         (message as NSString).draw(in: NSRect(x: pad, y: textY, width: max(0, x - pad), height: lineH),

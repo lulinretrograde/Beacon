@@ -30,6 +30,15 @@ struct ConfigTests {
         #expect(throws: ConfigError.self) { try Config.parse("[dictation]\nhotkey = \"hyper+x\"") }
     }
 
+    @Test func newSettings() throws {
+        let c = try Config.parse("show_menu_bar_icon = false\nopen_on = \"main\"\n[effect]\nsize = 2\ncolor = \"#ff8800\"")
+        #expect(!c.showMenuBarIcon)
+        #expect(c.openOn == .main)
+        #expect(c.effect.size == 2)
+        #expect(throws: ConfigError.self) { try Config.parse("open_on = \"left\"") }
+        #expect(throws: ConfigError.self) { try Config.parse("[effect]\nsize = 50") }
+    }
+
     @Test func unknownKeyIsAnError() {
         #expect(throws: ConfigError.self) { try Config.parse("[appearance]\nwidht = 900") }
     }
@@ -49,6 +58,50 @@ struct ConfigTests {
         } catch {
             #expect("\(error)".contains("line 3"))
         }
+    }
+}
+
+struct ConfigUpdateTests {
+    private let old = """
+    # mine
+    hotkey = "alt+space"
+
+    [search]
+    paths = [
+      "/Applications",
+    ]
+
+    # looks
+    [appearance]
+    width = 900 # wide
+    """
+
+    @Test func addsWhatIsMissingWhereItBelongs() throws {
+        let new = try #require(ConfigUpdate.addingMissing(to: old))
+        #expect(try Config.parse(new) == Config.parse(old))
+        for line in old.split(separator: "\n") { #expect(new.contains(line)) }
+        let order = ["show_menu_bar_icon", "[search]", "exclude", "# looks\n[appearance]", "corner_radius", "[dictation]", "live = true"]
+        let places = order.map { new.range(of: $0)?.lowerBound }
+        #expect(!places.contains(nil))
+        #expect(places.compactMap { $0 } == places.compactMap { $0 }.sorted())
+        #expect(ConfigUpdate.addingMissing(to: new) == nil)
+    }
+
+    @Test func removedSettingsStayAway() {
+        #expect(ConfigUpdate.addingMissing(to: old, known: Set(ConfigUpdate.allSettings)) == nil)
+        let one = ConfigUpdate.addingMissing(to: old, known: Set(ConfigUpdate.allSettings).subtracting(["dictation.live"]))
+        #expect(one?.contains("live = true") == true)
+        #expect(one?.contains("remove_fillers") == false)
+    }
+
+    @Test func leavesCompleteAndBrokenFilesAlone() {
+        #expect(ConfigUpdate.addingMissing(to: Config.defaultTOML) == nil)
+        #expect(ConfigUpdate.addingMissing(to: "hotkey = ") == nil)
+    }
+
+    @Test func worksOnAnEmptyFile() throws {
+        let new = try #require(ConfigUpdate.addingMissing(to: ""))
+        #expect(try Config.parse(new) == .standard)
     }
 }
 

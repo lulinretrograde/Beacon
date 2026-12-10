@@ -30,6 +30,11 @@ final class Recorder: @unchecked Sendable {
         }
     }
 
+    /// What was recorded so far, from sample `start` on.
+    func recorded(from start: Int = 0) -> [Float] {
+        lock.withLock { Array(samples.dropFirst(start)) }
+    }
+
     /// Stops and returns everything recorded.
     @discardableResult
     func stop() -> [Float] {

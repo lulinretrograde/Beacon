@@ -7,7 +7,7 @@ struct FillerWordsTests {
     @Test func removesFillersAndTheirCommas() {
         #expect(clean("So, um, I think we should go.") == "So, I think we should go.")
         #expect(clean("Open the uh calendar please.") == "Open the calendar please.")
-        #expect(clean("Open the, um, uh, calendar please.") == "Open the, calendar please.")
+        #expect(clean("Open the, um, uh, calendar please.") == "Open the calendar please.")
         #expect(clean("I think we are done, um.") == "I think we are done.")
     }
 
@@ -33,7 +33,7 @@ struct FillerWordsTests {
 
     @Test func keepsRealGermanWords() {
         #expect(clean("Wir treffen uns morgen um fünf Uhr am Bahnhof.") == "Wir treffen uns morgen um fünf Uhr am Bahnhof.")
-        #expect(clean("Ich möchte, ähm, morgen Brötchen kaufen.") == "Ich möchte, morgen Brötchen kaufen.")
+        #expect(clean("Ich möchte, ähm, morgen Brötchen kaufen.") == "Ich möchte morgen Brötchen kaufen.")
     }
 
     @Test func ownPhrases() {

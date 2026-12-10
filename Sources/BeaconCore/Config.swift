@@ -32,12 +32,28 @@ public struct Config: Equatable, Sendable {
         public var paths: [String]
         public var maxDepth: Int
         public var rankByUsage: Bool
+        public var exclude: [String]
+        public var commands: Bool
     }
 
     public struct Dictation: Equatable, Sendable {
         /// nil turns dictation off.
         public var hotkey: KeyCombo?
+        public var live: Bool
+        public var removeFillers: Bool
+        public var trailingSpace: Bool
     }
+
+    /// The time spell around the mouse pointer.
+    public struct Effect: Equatable, Sendable {
+        public var enabled: Bool
+        public var color: RGBA
+        public var size: Double
+        public var speed: Double
+        public var sparks: Bool
+    }
+
+    public enum OpenOn: String, Sendable, CaseIterable { case mouse, main }
 
     public struct Appearance: Equatable, Sendable {
         public var width: Double
@@ -53,6 +69,7 @@ public struct Config: Equatable, Sendable {
         public var accent: RGBA
         public var selection: RGBA
         public var border: RGBA
+        public var error: RGBA
         public var borderWidth: Double
         public var cornerRadius: Double
         public var glass: Bool
@@ -67,13 +84,19 @@ public struct Config: Equatable, Sendable {
         public var launch: [KeyCombo]
         public var reveal: [KeyCombo]
         public var close: [KeyCombo]
+        public var pageDown: [KeyCombo]
+        public var pageUp: [KeyCombo]
+        public var config: [KeyCombo]
     }
 
     public var hotkey: KeyCombo
     public var launchAtLogin: Bool
     public var closeOnFocusLoss: Bool
+    public var showMenuBarIcon: Bool
+    public var openOn: OpenOn
     public var search: Search
     public var dictation: Dictation
+    public var effect: Effect
     public var appearance: Appearance
     public var keybinds: Keybinds
 
@@ -90,6 +113,10 @@ public struct Config: Equatable, Sendable {
     launch_at_login = true
     # Hide Beacon when you click another window or app.
     close_on_focus_loss = true
+    # Show the icon in the menu bar. Without it, type "beacon" in Beacon to find its commands.
+    show_menu_bar_icon = true
+    # The screen Beacon opens on: "mouse" = the one with the mouse pointer, "main" = the one with the active window.
+    open_on = "mouse"
 
     [search]
     # Folders scanned for apps. "~" is your home folder.
@@ -104,6 +131,10 @@ public struct Config: Equatable, Sendable {
     max_depth = 2
     # List often and recently opened apps first.
     rank_by_usage = true
+    # Apps to leave out, by name: ["Chess", "Stickies"]
+    exclude = []
+    # Also find Beacon's own commands, such as "Beacon Filler Words" and "Quit Beacon".
+    commands = true
 
     [dictation]
     # Press to start talking, press again to insert the text: into Beacon's search field when it is
@@ -111,6 +142,20 @@ public struct Config: Equatable, Sendable {
     # the model (about 630 MB) is downloaded on first use. "" turns dictation off.
     # macOS uses alt+cmd+space for "Show Finder search window"; turn that off next to the Spotlight shortcut.
     hotkey = "alt+cmd+space"
+    # Type each word as you speak. false = insert everything at once when you are done.
+    live = true
+    # Leave out words like "um". Edit the list with the command "Beacon Filler Words".
+    remove_fillers = true
+    # End with a space, so that the next dictation can follow on directly.
+    trailing_space = false
+
+    # The time spell around the mouse pointer while you dictate.
+    [effect]
+    enabled = true
+    color = "#0dc761"
+    size = 1.0              # 0.5 = half as big, 2 = twice as big
+    speed = 1.0             # how fast it turns
+    sparks = true
 
     [appearance]
     # Raycast's default window: 750x474, centered, its top edge top_offset points below the screen top.
@@ -127,6 +172,7 @@ public struct Config: Equatable, Sendable {
     accent = "#a7c080"      # kind label of apps that are running
     selection = "#4d4c43"
     border = "#343f44"
+    error = "#e67e80"
     border_width = 1
     corner_radius = 12
     glass = false           # blur what is behind the window, tinted with background
@@ -141,6 +187,9 @@ public struct Config: Equatable, Sendable {
     launch = ["return"]
     reveal = ["cmd+return"]   # show the app in Finder
     close = ["escape"]
+    page_down = ["pagedown"]
+    page_up = ["pageup"]
+    config = ["cmd+,"]        # edit this file
     """
 
     private static let parsedDefaults = Result { try TOML.parse(defaultTOML) }
@@ -193,27 +242,47 @@ public struct Config: Equatable, Sendable {
         hotkey = try KeyCombo(parsing: try get(nil, "hotkey", \.string))
         launchAtLogin = try get(nil, "launch_at_login", \.bool)
         closeOnFocusLoss = try get(nil, "close_on_focus_loss", \.bool)
+        showMenuBarIcon = try get(nil, "show_menu_bar_icon", \.bool)
+        let screen = try get(nil, "open_on", \.string)
+        guard let openOn = OpenOn(rawValue: screen) else { throw ConfigError("'open_on' is \"mouse\" or \"main\", not \"\(screen)\"") }
+        self.openOn = openOn
         search = Search(
             paths: try strings("search", "paths"),
             maxDepth: try get("search", "max_depth", \.int),
-            rankByUsage: try get("search", "rank_by_usage", \.bool)
+            rankByUsage: try get("search", "rank_by_usage", \.bool),
+            exclude: try strings("search", "exclude"),
+            commands: try get("search", "commands", \.bool)
         )
         let dictationKey = try get("dictation", "hotkey", \.string)
-        dictation = Dictation(hotkey: dictationKey.isEmpty ? nil : try KeyCombo(parsing: dictationKey))
+        dictation = Dictation(
+            hotkey: dictationKey.isEmpty ? nil : try KeyCombo(parsing: dictationKey),
+            live: try get("dictation", "live", \.bool),
+            removeFillers: try get("dictation", "remove_fillers", \.bool),
+            trailingSpace: try get("dictation", "trailing_space", \.bool)
+        )
+        effect = Effect(
+            enabled: try get("effect", "enabled", \.bool), color: try RGBA(hex: try get("effect", "color", \.string)),
+            size: try get("effect", "size", \.double), speed: try get("effect", "speed", \.double),
+            sparks: try get("effect", "sparks", \.bool)
+        )
+        guard (0.25...4).contains(effect.size), (0.1...10).contains(effect.speed) else {
+            throw ConfigError("'effect.size' goes from 0.25 to 4 and 'effect.speed' from 0.1 to 10")
+        }
         appearance = Appearance(
             width: try num("width"), height: try num("height"), topOffset: try num("top_offset"),
             rowHeight: try num("row_height"), padding: try num("padding"),
             font: try get("appearance", "font", \.string), fontSize: try num("font_size"),
             background: try color("background"), foreground: try color("foreground"),
             dimmed: try color("dimmed"), accent: try color("accent"), selection: try color("selection"),
-            border: try color("border"), borderWidth: try num("border_width"),
+            border: try color("border"), error: try color("error"), borderWidth: try num("border_width"),
             cornerRadius: try num("corner_radius"), glass: try flag("glass"),
             showIcons: try flag("show_icons"), footer: try flag("footer"),
             placeholder: try get("appearance", "placeholder", \.string)
         )
         keybinds = Keybinds(
             next: try combos("next"), previous: try combos("previous"), launch: try combos("launch"),
-            reveal: try combos("reveal"), close: try combos("close")
+            reveal: try combos("reveal"), close: try combos("close"),
+            pageDown: try combos("page_down"), pageUp: try combos("page_up"), config: try combos("config")
         )
         let a = appearance
         guard a.width >= 300, a.height >= 150, a.rowHeight >= 16, a.fontSize >= 8, search.maxDepth >= 0 else {
