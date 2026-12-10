@@ -43,6 +43,7 @@ public struct Config: Equatable, Sendable {
         public var microphone: MicrophoneChoice
         public var live: Bool
         public var removeFillers: Bool
+        public var vocabulary: Vocabulary
         public var digits: Bool
         public var trailingSpace: Bool
     }
@@ -155,6 +156,8 @@ public struct Config: Equatable, Sendable {
     live = true
     # Leave out words like "um". Edit the list with the command "Beacon Filler Words".
     remove_fillers = true
+    # Names and terms to spell your way: ["SwiftUI", "Raymarch"] turns "swift ui" and "ray march" into these.
+    vocabulary = []
     # Write numbers as digits, in English and German: 250 instead of "two hundred and fifty". They stay
     # words where digits would look odd, as in "no one" or "two thirds". false = as the model hears them.
     digits = true
@@ -272,6 +275,7 @@ public struct Config: Equatable, Sendable {
             microphone: try MicrophoneChoice(try get("dictation", "microphone", \.string)),
             live: try get("dictation", "live", \.bool),
             removeFillers: try get("dictation", "remove_fillers", \.bool),
+            vocabulary: Vocabulary(try strings("dictation", "vocabulary")),
             digits: try get("dictation", "digits", \.bool),
             trailingSpace: try get("dictation", "trailing_space", \.bool)
         )

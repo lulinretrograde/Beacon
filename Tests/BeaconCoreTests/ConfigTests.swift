@@ -42,6 +42,12 @@ struct ConfigTests {
         #expect(throws: ConfigError.self) { try Config.parse("[dictation]\nmicrophone = \"\"") }
     }
 
+    @Test func vocabulary() throws {
+        #expect(Config.standard.dictation.vocabulary.words == [])
+        #expect(try Config.parse("[dictation]\nvocabulary = [\"SwiftUI\", \" \", \"Raymarch\"]").dictation.vocabulary.words == ["SwiftUI", "Raymarch"])
+        #expect(throws: ConfigError.self) { try Config.parse("[dictation]\nvocabulary = [1]") }
+    }
+
     @Test func newSettings() throws {
         let c = try Config.parse("show_menu_bar_icon = false\nopen_on = \"main\"\n[effect]\nsize = 2\ncolor = \"#ff8800\"")
         #expect(!c.showMenuBarIcon)

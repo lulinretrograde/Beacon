@@ -47,6 +47,9 @@ under `[dictation]` to another shortcut, or to `""` to turn dictation off.
 Fillers like "um" are left out. Type "filler" in Beacon, or choose menu bar icon › Filler Words…, to change the list,
 which is saved in `~/.config/beacon/filler-words.txt`.
 
+Names and terms come out the way you write them when you list them under `[dictation]`: with
+`vocabulary = ["SwiftUI", "Raymarch"]`, "swift ui" becomes SwiftUI and "ray march" Raymarch.
+
 Numbers are written as digits, in English and German: "two hundred and fifty" is 250, "dreiundzwanzigster Dezember" is
 23. Dezember. They stay words where digits would look odd, as in "no one", "two thirds" or "ein bis zwei Tage".
 `digits = false` leaves them as the model hears them.

@@ -135,6 +135,18 @@ struct LiveTranscriptTests {
         #expect(live.text == "to the computer all the time")
     }
 
+    @Test func aWordThatBecomesTwoRepeatsNothing() {
+        var live = LiveTranscript()
+        let before = [LiveWord("und", start: 2.5, end: 2.6), LiveWord("danach", start: 2.6, end: 2.9), LiveWord("Remarch", start: 3, end: 3.7)]
+        let after = before.dropLast() + [LiveWord("Ray", start: 3, end: 3.3), LiveWord("March", start: 3.4, end: 3.8)]
+        let last = LiveWord("ausprobiert.", start: 3.8, end: 4.7)
+        for _ in 0..<2 { _ = live.update(before + [last], audioEnd: 4.8, fillers: .standard) }
+        #expect(live.text == "und danach Remarch")
+        for _ in 0..<2 { _ = live.update(after + [last], audioEnd: 4.8, fillers: .standard) }
+        _ = live.update(after + [last], audioEnd: 4.8, fillers: .standard, final: true)
+        #expect(live.text == "und danach Remarch ausprobiert.")
+    }
+
     @Test func nothingSaid() {
         #expect(run(["", "", ""]).text == "")
     }

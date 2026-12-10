@@ -15,7 +15,8 @@ struct LiveSession {
     private var read = 0
 
     /// `audio` is everything recorded from `offset` on. Returns the text to add.
-    mutating func step(_ audio: [Float], transcriber: Transcriber, fillers: FillerWords, digits: Bool, final: Bool = false) async throws -> String {
+    mutating func step(_ audio: [Float], transcriber: Transcriber, fillers: FillerWords, vocabulary: Vocabulary,
+                       digits: Bool, final: Bool = false) async throws -> String {
         let total = offset + audio.count
         guard final || total - read >= Self.rate / 5 else { return "" }
         read = total
@@ -24,7 +25,7 @@ struct LiveSession {
         let words = audio.count < Self.rate * 3 / 10 ? [] : try await transcriber.words(audio).map {
             LiveWord($0.text, start: $0.start + start, end: $0.end + start)
         }
-        let text = transcript.update(words, audioEnd: end, fillers: fillers, digits: digits, final: final)
+        let text = transcript.update(words, audioEnd: end, fillers: fillers, vocabulary: vocabulary, digits: digits, final: final)
 
         if end - start > Self.longest {
             // Cut where a finished word begins; in silence anywhere will do.

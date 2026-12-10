@@ -4,11 +4,7 @@ import NaturalLanguage
 /// Writes spoken numbers as digits, in English and German: "two hundred and fifty" is "250",
 /// "dreiundzwanzig" is "23". Words that only look like numbers stay: "no one", "two thirds".
 public struct NumberWords: Sendable {
-    /// A word and the punctuation after it.
-    struct Token {
-        var core: String
-        var mark: String
-    }
+    typealias Token = SpokenText.Token
 
     enum Match: Equatable {
         case none
@@ -31,28 +27,16 @@ public struct NumberWords: Sendable {
     /// Other languages are left alone.
     private let isOff: Bool
 
-    public static func digits(in text: String) -> String {
+    /// The words in `vocabulary` are names and stay as they are: "Seven Eleven".
+    public static func digits(in text: String, except vocabulary: Vocabulary = Vocabulary([])) -> String {
         let reader = NumberWords(context: text)
-        var ranges: [Range<String.Index>] = [], tokens: [Token] = []
-        var at = text.startIndex
-        while let start = text[at...].firstIndex(where: { !$0.isWhitespace }) {
-            let end = text[start...].firstIndex(where: \.isWhitespace) ?? text.endIndex
-            let (core, mark) = LiveTranscript.split(String(text[start..<end]))
-            tokens.append(Token(core: core, mark: mark))
-            ranges.append(start..<end)
-            at = end
-        }
-        var out = "", copied = text.startIndex, i = 0
-        while i < tokens.count {
-            guard case .number(let count, let digits) = reader.match(tokens[i...], before: tokens[..<i].map(\.core), final: true) else {
-                i += 1
-                continue
+        return SpokenText(text).rewritten { tokens, before in
+            if case .entry(let count, _, _) = vocabulary.match(tokens, final: true) {
+                return (count, tokens.prefix(count).map(\.core).joined(separator: " "))
             }
-            out += text[copied..<ranges[i].lowerBound] + digits + tokens[i + count - 1].mark
-            copied = ranges[i + count - 1].upperBound
-            i += count
+            guard case .number(let count, let digits) = reader.match(tokens, before: before.map(\.core), final: true) else { return nil }
+            return (count, digits)
         }
-        return out + text[copied...]
     }
 
     /// The same for "drei", "three" and "3": the model changes its mind about how it writes a number.

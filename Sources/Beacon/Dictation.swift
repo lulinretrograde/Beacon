@@ -131,8 +131,9 @@ final class Dictation {
     private var fillers: FillerWords { config.dictation.removeFillers ? .load() : FillerWords([]) }
 
     private func clean(_ text: String) -> String {
-        let text = fillers.remove(from: text)
-        return config.dictation.digits ? NumberWords.digits(in: text) : text
+        let vocabulary = config.dictation.vocabulary
+        let text = vocabulary.apply(to: fillers.remove(from: text))
+        return config.dictation.digits ? NumberWords.digits(in: text, except: vocabulary) : text
     }
 
     private func readAlong(_ recorder: Recorder) async {
@@ -141,7 +142,7 @@ final class Dictation {
             do {
                 var next = session
                 let text = try await next.step(recorder.recorded(from: next.offset), transcriber: transcriber, fillers: fillers,
-                                               digits: config.dictation.digits)
+                                               vocabulary: config.dictation.vocabulary, digits: config.dictation.digits)
                 // A reading that was cancelled half-way is taken again by the final one.
                 guard !Task.isCancelled else { return }
                 session = next
@@ -161,7 +162,7 @@ final class Dictation {
     private func finishLive(_ recorder: Recorder) async throws {
         var session = session
         let text = try await session.step(recorder.recorded(from: session.offset), transcriber: transcriber, fillers: fillers,
-                                          digits: config.dictation.digits, final: true)
+                                          vocabulary: config.dictation.vocabulary, digits: config.dictation.digits, final: true)
         await modifiersReleased()
         guard !Task.isCancelled else { return }
         let typer = typer, whole = session.transcript.text, inPanel = startedInPanel
