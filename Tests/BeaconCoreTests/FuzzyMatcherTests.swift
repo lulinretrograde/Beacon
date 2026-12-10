@@ -23,14 +23,25 @@ struct FuzzyMatcherTests {
         let words = FuzzyMatcher.score("ps", "Photo Booth Studio")! // not a prefix match
         let sub = FuzzyMatcher.score("ote", "Notes")!
         let seq = FuzzyMatcher.score("nts", "Notes")!
-        #expect(exact > prefix && prefix > words && words > sub && sub > seq)
+        let any = FuzzyMatcher.score("booth photo", "Photo Booth")!
+        #expect(exact > prefix && prefix > words && words > sub && sub > seq && seq > any)
     }
 
     @Test func boostCannotJumpTier() {
         // The most a usage boost can add (899) must not lift a substring match above a prefix match.
-        let prefixWorst = FuzzyMatcher.prefix - 99
-        let substringBest = FuzzyMatcher.substring
-        #expect(substringBest + 899 < prefixWorst + 1000)
-        #expect(FuzzyMatcher.wordStarts + 899 < prefixWorst)
+        // The same goes for every other tier and the one above it.
+        let tiers = [FuzzyMatcher.anyOrder, FuzzyMatcher.subsequence, FuzzyMatcher.substring,
+                     FuzzyMatcher.wordStarts, FuzzyMatcher.prefix]
+        for (lower, higher) in zip(tiers, tiers.dropFirst()) { #expect(lower + 899 < higher - 99) }
+        #expect(FuzzyMatcher.prefix + 899 < FuzzyMatcher.exact)
+    }
+
+    @Test func wordsInAnyOrder() {
+        #expect(top("code visual") == "Visual Studio Code")
+        #expect(top("settings sys") == "System Settings")
+        #expect(FuzzyMatcher.score("code code", "Visual Studio Code") == nil)
+        #expect(FuzzyMatcher.score("code isual", "Visual Studio Code") == nil)
+        // "s" may not take the only word that "se" fits.
+        #expect(FuzzyMatcher.matchesAnyOrder("s se", ["settings", "sync"]))
     }
 }

@@ -2,15 +2,17 @@ import Foundation
 
 /// Scores how well a typed query matches a name. Higher is better; nil means no match.
 ///
-/// Scores fall into tiers 1000 apart: exact, prefix, word starts, substring, subsequence.
+/// Scores fall into tiers 1000 apart: exact, prefix, word starts, substring, subsequence,
+/// words in any order.
 /// Inside a tier a penalty of at most 99 orders the matches, which leaves room for a ranking
 /// boost below 900 without ever lifting a match into a better tier.
 public enum FuzzyMatcher {
-    public static let exact = 5000
-    public static let prefix = 4000
-    public static let wordStarts = 3000
-    public static let substring = 2000
-    public static let subsequence = 1000
+    public static let exact = 6000
+    public static let prefix = 5000
+    public static let wordStarts = 4000
+    public static let substring = 3000
+    public static let subsequence = 2000
+    public static let anyOrder = 1000
 
     public static func score(_ query: String, _ name: String) -> Int? {
         let q = query.lowercased().trimmingCharacters(in: .whitespaces)
@@ -28,6 +30,7 @@ public enum FuzzyMatcher {
         if let gaps = subsequenceGaps(Array(q.filter { $0 != " " }), Array(n)) {
             return subsequence - min(99, gaps * 3 + lengthPenalty / 4)
         }
+        if matchesAnyOrder(q, words(of: name)) { return anyOrder - lengthPenalty }
         return nil
     }
 
@@ -91,6 +94,20 @@ public enum FuzzyMatcher {
         }
         // The first query letter must begin a word, so "ttings" doesn't count.
         return match(0, 0)
+    }
+
+    /// True when each of at least two query words begins a different word of the name:
+    /// "code visual" → Visual Studio Code.
+    static func matchesAnyOrder(_ query: String, _ words: [String]) -> Bool {
+        let typed = query.split(whereSeparator: separators.contains)
+        guard typed.count > 1, typed.count <= words.count else { return false }
+        var free = words
+        // Longest first: a shorter one that begins the same way fits wherever the longer one does, not the reverse.
+        for word in typed.sorted(by: { $0.count > $1.count }) {
+            guard let i = free.firstIndex(where: { $0.hasPrefix(word) }) else { return false }
+            free.remove(at: i)
+        }
+        return true
     }
 
     /// Total characters skipped while finding every query character in order; nil if impossible.
