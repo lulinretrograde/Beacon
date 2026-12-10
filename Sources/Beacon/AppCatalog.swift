@@ -7,6 +7,7 @@ final class AppCatalog {
     private(set) var apps: [AppItem] = []
     private var usage = UsageRanker.load(from: ConfigLocation.usageFile)
     var rankByUsage = true
+    private var calculates = true
     /// Names of apps to leave out.
     private var exclude: Set<String> = []
     private var commands: [Entry] = []
@@ -18,6 +19,7 @@ final class AppCatalog {
 
     func apply(_ search: Config.Search) {
         rankByUsage = search.rankByUsage
+        calculates = search.calculator
         exclude = Set(search.exclude.map { $0.lowercased() })
         commands = search.commands ? Command.allCases.map(\.entry) : []
         rescan(roots: search.paths, maxDepth: search.maxDepth)
@@ -37,14 +39,16 @@ final class AppCatalog {
         }
     }
 
-    /// Everything, most used first, with nothing typed; otherwise fuzzy matches with usage as a tiebreaker.
+    /// Everything, most used first, with nothing typed; otherwise fuzzy matches with usage as a tiebreaker,
+    /// below the result if it is a calculation.
     func results(for query: String) -> [Entry] {
         let q = query.trimmingCharacters(in: .whitespaces)
         let now = Date()
         let apps = apps.map(Entry.app)
         if q.isEmpty { return rankByUsage ? usage.ordered(apps, now: now, key: \.id) : apps }
         let usage = self.usage, byUsage = rankByUsage
-        return FuzzyMatcher.rank(q, apps + commands + scripts.map(Entry.script), name: \.name, boost: { byUsage ? usage.boost($0.id, now: now) : 0 })
+        let result = calculates ? Calculator.result(of: q).map { [Entry.result($0)] } ?? [] : []
+        return result + FuzzyMatcher.rank(q, apps + commands + scripts.map(Entry.script), name: \.name, boost: { byUsage ? usage.boost($0.id, now: now) : 0 })
     }
 
     func recordLaunch(_ entry: Entry) {

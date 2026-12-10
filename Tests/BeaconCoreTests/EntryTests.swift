@@ -19,7 +19,7 @@ struct EntryTests {
     @Test func kindsHasEveryLabel() throws {
         let script = try script
         #expect(Entry.script(script).id == "beacon-script:say")
-        for entry in [safari, quit, .script(script), .confirm(script)] { #expect(Entry.kinds.contains(entry.kind)) }
+        for entry in [safari, quit, .script(script), .confirm(script), .result("42")] { #expect(Entry.kinds.contains(entry.kind)) }
     }
 
     @Test func anOldUsageFileStillRanks() throws {

@@ -14,11 +14,14 @@ final class FlippedView: NSView {
 final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate {
     var onLaunch: ((Entry) -> Void)?
     var onReveal: ((AppItem) -> Void)?
+    var onQuit: ((AppItem) -> Void)?
+    var onRestart: ((AppItem) -> Void)?
     var onOpenConfig: (() -> Void)?
     var onDismiss: (() -> Void)?
 
     private let catalog: AppCatalog
     private let icons: IconCache
+    private let running: RunningApps
     private lazy var rootMode = RootMode(placeholder: config.appearance.placeholder, catalog: catalog) { [weak self] in self?.onLaunch?($0) }
     /// The list on top of the root; nil while the root shows.
     private var subMode: PanelMode?
@@ -39,10 +42,14 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate {
     private var results: [Entry] = []
     private var selected = 0
     private var offset = 0
-    private var running: Set<String> = []
     private var scrollRemainder: CGFloat = 0
     private var keyMonitor: Any?
-    private var errorMessage: String?
+    private var problems: [Problem: String] = [:]
+    /// Something to know about the last key, gone with the next one.
+    private var notice: String?
+
+    /// What can be wrong at the same time; the footer shows the first.
+    enum Problem: CaseIterable { case config, hotKey, dictationHotKey, appHotKeys }
 
     /// The search field's editor with macOS typing aids off; each of them would pop a window of its
     /// own over a borderless panel.
@@ -62,10 +69,11 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate {
         return e
     }()
 
-    init(config: Config, catalog: AppCatalog, icons: IconCache) {
+    init(config: Config, catalog: AppCatalog, icons: IconCache, running: RunningApps) {
         self.config = config
         self.catalog = catalog
         self.icons = icons
+        self.running = running
         theme = Theme(config.appearance)
         super.init(contentRect: NSRect(x: 0, y: 0, width: 750, height: 474),
                    styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView],
@@ -205,8 +213,14 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate {
         ].compactMap { $0 }.filter { !$0.keys.isEmpty }
     }
 
-    func showError(_ message: String?) {
-        errorMessage = message
+    /// nil when it is solved.
+    func showError(_ message: String?, about problem: Problem) {
+        problems[problem] = message
+        updateFooterMessage()
+    }
+
+    func showNotice(_ message: String) {
+        notice = message
         updateFooterMessage()
     }
 
@@ -218,7 +232,7 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate {
 
     func present() {
         if !isVisible {
-            running = Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleURL?.standardizedFileURL.path })
+            running.refresh()
             field.stringValue = ""
             reload(keepSelection: false)
             position()
@@ -316,6 +330,7 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate {
         results = mode.results(for: field.stringValue)
         selected = 0
         offset = 0
+        if !keepSelection { notice = nil }
         if keepSelection, let previous, let i = results.firstIndex(of: previous) { select(i) }
         render()
         updateFooterMessage()
@@ -329,20 +344,24 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate {
         reload(keepSelection: false)
     }
 
-    private func render() {
+    /// Draws the rows again, e.g. after an app has quit.
+    func render() {
         for (i, row) in rows.enumerated() {
             let index = offset + i
             guard index < results.count else { row.clear(); continue }
             let entry = results[index]
-            row.show(RowModel(title: entry.name, kind: entry.kind, highlighted: entry.app.map { running.contains($0.path) } ?? false,
+            row.show(RowModel(title: entry.name, kind: entry.kind, highlighted: entry.app.map { running.contains($0) } ?? false,
                               icon: config.appearance.showIcons ? icons.icon(for: entry) : nil),
                      selected: index == selected)
         }
     }
 
     private func updateFooterMessage() {
-        if let errorMessage {
-            footer.message = errorMessage
+        if let notice {
+            footer.message = notice
+            footer.messageIsError = false
+        } else if let problem = Problem.allCases.lazy.compactMap({ self.problems[$0] }).first {
+            footer.message = problem
             footer.messageIsError = true
         } else {
             footer.message = mode.footer(query: field.stringValue, found: results.count)
@@ -364,6 +383,8 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate {
         if wrap { target = (target % results.count + results.count) % results.count }
         select(target)
         render()
+        notice = nil
+        updateFooterMessage()
     }
 
     private func scrolled(_ event: NSEvent) {
@@ -386,6 +407,8 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate {
         render()
         launchSelected()
     }
+
+    private var selectedApp: AppItem? { results.indices.contains(selected) ? results[selected].app : nil }
 
     private func launchSelected() {
         guard results.indices.contains(selected) else { return }
@@ -416,9 +439,11 @@ final class LauncherPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate {
         if hit(k.previous) { move(-1, wrap: true); return true }
         if hit(k.launch) { launchSelected(); return true }
         if hit(k.reveal) {
-            if results.indices.contains(selected), let app = results[selected].app { dismiss(); onReveal?(app) }
+            if let app = selectedApp { dismiss(); onReveal?(app) }
             return true
         }
+        if hit(k.quit) { if let app = selectedApp { onQuit?(app) }; return true }
+        if hit(k.restart) { if let app = selectedApp { onRestart?(app) }; return true }
         if hit(k.pageDown) { move(rows.count, wrap: false); return true }
         if hit(k.pageUp) { move(-rows.count, wrap: false); return true }
         if hit(k.config) { dismiss(); onOpenConfig?(); return true }

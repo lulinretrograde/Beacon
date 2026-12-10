@@ -34,6 +34,7 @@ public struct Config: Equatable, Sendable {
         public var rankByUsage: Bool
         public var exclude: [String]
         public var commands: Bool
+        public var calculator: Bool
     }
 
     public struct Dictation: Equatable, Sendable {
@@ -84,6 +85,8 @@ public struct Config: Equatable, Sendable {
         public var previous: [KeyCombo]
         public var launch: [KeyCombo]
         public var reveal: [KeyCombo]
+        public var quit: [KeyCombo]
+        public var restart: [KeyCombo]
         public var close: [KeyCombo]
         public var pageDown: [KeyCombo]
         public var pageUp: [KeyCombo]
@@ -97,6 +100,7 @@ public struct Config: Equatable, Sendable {
     public var openOn: OpenOn
     public var search: Search
     public var scripts: [Script]
+    public var appHotKeys: [AppHotKey]
     public var dictation: Dictation
     public var effect: Effect
     public var appearance: Appearance
@@ -138,6 +142,8 @@ public struct Config: Equatable, Sendable {
     exclude = []
     # Also find Beacon's own commands, such as "Beacon Filler Words" and "Quit Beacon".
     commands = true
+    # Work out what is typed, such as 12*3.5 or (2+3)^2. Return copies the result.
+    calculator = true
 
     # Your own commands. Each is a table like this one, with an id of your choice after the dot:
     #
@@ -151,6 +157,11 @@ public struct Config: Equatable, Sendable {
     # timeout = 30                # seconds until it is stopped
     #
     # They run with your rights, so only add commands you understand.
+
+    # Shortcuts that open an app from anywhere, or bring it to the front. The name is the one Beacon
+    # lists; a full path works too.
+    [hotkeys]
+    # "Safari" = "alt+s"
 
     [dictation]
     # Press to start talking, press again to insert the text: into Beacon's search field when it is
@@ -205,6 +216,8 @@ public struct Config: Equatable, Sendable {
     previous = ["up", "ctrl+p", "shift+tab"]
     launch = ["return"]
     reveal = ["cmd+return"]   # show the app in Finder
+    quit = ["cmd+q"]          # quit the selected app
+    restart = ["cmd+r"]       # quit it and open it again
     close = ["escape"]
     page_down = ["pagedown"]
     page_up = ["pageup"]
@@ -231,8 +244,8 @@ public struct Config: Equatable, Sendable {
     /// A typo would otherwise be ignored silently.
     static func checkUnknownKeys(_ user: [String: TOMLValue], against defaults: [String: TOMLValue], prefix: String = "") throws {
         for (k, v) in user {
-            // The ids are the user's own; `Script` checks what is inside.
-            if prefix.isEmpty, k == "scripts" { continue }
+            // The names in these are the user's own; `Script` and `AppHotKey` check what is inside.
+            if prefix.isEmpty, k == "scripts" || k == "hotkeys" { continue }
             guard let d = defaults[k] else { throw ConfigError("unknown setting '\(prefix)\(k)'") }
             if case .table(let ut) = v, case .table(let dt) = d {
                 try checkUnknownKeys(ut, against: dt, prefix: "\(prefix)\(k).")
@@ -272,7 +285,8 @@ public struct Config: Equatable, Sendable {
             maxDepth: try get("search", "max_depth", \.int),
             rankByUsage: try get("search", "rank_by_usage", \.bool),
             exclude: try strings("search", "exclude"),
-            commands: try get("search", "commands", \.bool)
+            commands: try get("search", "commands", \.bool),
+            calculator: try get("search", "calculator", \.bool)
         )
         scripts = try Script.all(in: t["scripts"])
         let dictationKey = try get("dictation", "hotkey", \.string)
@@ -283,6 +297,7 @@ public struct Config: Equatable, Sendable {
             digits: try get("dictation", "digits", \.bool),
             trailingSpace: try get("dictation", "trailing_space", \.bool)
         )
+        appHotKeys = try AppHotKey.all(in: t["hotkeys"], taken: ["hotkey": hotkey, "dictation.hotkey": dictation.hotkey])
         effect = Effect(
             enabled: try get("effect", "enabled", \.bool), color: try RGBA(hex: try get("effect", "color", \.string)),
             size: try get("effect", "size", \.double), speed: try get("effect", "speed", \.double),
@@ -304,7 +319,7 @@ public struct Config: Equatable, Sendable {
         )
         keybinds = Keybinds(
             next: try combos("next"), previous: try combos("previous"), launch: try combos("launch"),
-            reveal: try combos("reveal"), close: try combos("close"),
+            reveal: try combos("reveal"), quit: try combos("quit"), restart: try combos("restart"), close: try combos("close"),
             pageDown: try combos("page_down"), pageUp: try combos("page_up"), config: try combos("config")
         )
         let a = appearance

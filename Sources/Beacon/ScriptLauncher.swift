@@ -60,6 +60,8 @@ final class ScriptLauncher {
                     list.lines = output.isEmpty ? [] : output.components(separatedBy: .newlines)
                     if panel.isShowing(list) { panel.reload(keepSelection: false) }
                 } else if !output.isEmpty {
+                    // A quick script may be done before the app in front has the keyboard back.
+                    if script.output == .insert { try await Task.sleep(for: .milliseconds(100)) }
                     deliver(output, script)
                 }
             } catch {

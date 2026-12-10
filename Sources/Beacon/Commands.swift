@@ -37,6 +37,7 @@ extension Entry {
         case .app: nil
         case .command(let id, _): Command(id: id)?.symbol
         case .script(let script), .confirm(let script): script.symbol
+        case .result: "equal.square"
         case .line: "text.alignleft"
         }
     }
