@@ -29,6 +29,11 @@ public struct LiveTranscript: Sendable {
     /// Words this close to the end of the recording may be made up: cut off in the middle of a
     /// sentence, the model likes to finish it, with all its guesses in the last few hundredths.
     private static let edge = 0.25
+    /// Numbers wait longer, because they grow: 3 becomes 3.5, and 200 becomes 250.
+    private static let numberEdge = 0.6
+    /// "to" and "for" may still turn into "two hundred" and "four hundred".
+    private static let soundsLikeNumber: Set<String> = ["to", "too", "for"]
+    private static let soundsLikeNumberEdge = 0.6
 
     private var previous: [String] = []
     /// The last few finished words, fillers included, to find the place again in the next reading.
@@ -45,7 +50,7 @@ public struct LiveTranscript: Sendable {
 
     /// Takes the latest reading and returns the text to add. `audioEnd` is the length of the recording
     /// in seconds; `final` means that no more will follow.
-    public mutating func update(_ words: [LiveWord], audioEnd: Double, fillers: FillerWords, final: Bool = false) -> String {
+    public mutating func update(_ words: [LiveWord], audioEnd: Double, fillers: FillerWords, digits: Bool = false, final: Bool = false) -> String {
         let before = text.endIndex
         let offset = text.distance(from: text.startIndex, to: before)
         let next = firstNewIndex(in: words)
@@ -55,16 +60,29 @@ public struct LiveTranscript: Sendable {
             seenMark = Self.split(words[next - 1].text).mark
         }
         let cores = fresh.map { Self.split($0.text).core }
+        let keys = cores.map(NumberWords.key)
 
         var ready = fresh.count
         if !final {
-            ready = zip(cores, previous).prefix { $0 == $1 }.count
-            ready = min(ready, fresh.prefix { audioEnd - $0.end >= Self.edge }.count)
+            ready = zip(keys, previous).prefix { $0 == $1 }.count
+            ready = min(ready, zip(fresh, cores).prefix {
+                let edge = NumberWords.isNumber($1) ? Self.numberEdge
+                    : digits && Self.soundsLikeNumber.contains($1.lowercased()) ? Self.soundsLikeNumberEdge : Self.edge
+                return audioEnd - $0.end >= edge
+            }.count)
             if ready == fresh.count, let last = fresh.last, audioEnd - last.end < Self.pause { ready -= 1 }
             ready = max(0, ready)
         }
 
-        let phrases = fillers.phrases(in: words.map(\.text).joined(separator: " "))
+        let all = words.map(\.text).joined(separator: " ")
+        let phrases = fillers.phrases(in: all)
+        let numbers = digits ? NumberWords(context: all) : nil
+        let tokens = fresh.map { word in
+            let (core, mark) = Self.split(word.text)
+            return NumberWords.Token(core: core, mark: mark)
+        }
+        // After a longer pause a number is complete, even if it could go on.
+        let isOver = final || (ready == fresh.count && audioEnd - (fresh.last?.end ?? 0) >= Self.pause * 2)
         var i = 0
         take: while i < ready {
             let rest = cores[i..<ready].map { $0.lowercased() }
@@ -75,20 +93,28 @@ public struct LiveTranscript: Sendable {
                 // "you" may turn out to be "you know".
                 if !final, rest.count < phrase.count, phrase.starts(with: rest) { break take }
             }
+            var spoken = cores[i]
+            if !isFiller, let numbers {
+                switch numbers.match(tokens[i..<ready], before: recent, final: isOver) {
+                case .none: break
+                case .partial: break take
+                case .number(let count, let text): (taken, spoken) = (count, text)
+                }
+            }
             // The punctuation of the word before, as this reading sees it.
             passMark(i > 0 ? Self.split(fresh[i - 1].text).mark : seenMark)
             if isFiller {
                 if text.isEmpty || Self.endsSentence(mark) { capitalize = true }
             } else {
-                append(cores[i])
+                append(spoken)
             }
             lastWasFiller = isFiller
             lastWord = fresh[i + taken - 1]
             seenMark = Self.split(fresh[i + taken - 1].text).mark
-            recent = (recent + rest.prefix(taken)).suffix(4)
+            recent = (recent + cores[i..<i + taken]).suffix(4)
             i += taken
         }
-        previous = Array(cores[i...])
+        previous = Array(keys[i...])
         if final {
             passMark(fresh.last.map { Self.split($0.text).mark } ?? seenMark)
             if !text.isEmpty { text += mark == "," ? "" : mark }
@@ -120,22 +146,33 @@ public struct LiveTranscript: Sendable {
 
     /// Where the words after the last finished one begin. Times move between readings, most of all for
     /// the newest words, so the place is found by the words themselves: the spot near the old time that
-    /// agrees with most of the finished words.
+    /// agrees with most of the finished words. The model may have changed its mind about the last one or
+    /// two of them since; those count as finished all the same.
     private func firstNewIndex(in words: [LiveWord]) -> Int {
         guard let lastWord else { return 0 }
-        let cores = words.map { Self.split($0.text).core.lowercased() }
-        func agreeing(_ i: Int) -> Int { zip(cores[...i].reversed(), recent.reversed()).prefix { $0 == $1 }.count }
-        func distance(_ i: Int) -> Double { abs(words[i].start - lastWord.start) }
-        let best = words.indices.filter { agreeing($0) > 0 && distance($0) < 1.2 }
-            .max { (agreeing($0), -distance($0)) < (agreeing($1), -distance($1)) }
-        if let best { return best + 1 }
+        let keys = words.map { NumberWords.key(Self.split($0.text).core) }
+        for changed in 0...2 {
+            let known = recent.dropLast(changed).map(NumberWords.key)
+            guard !known.isEmpty else { break }
+            func agreeing(_ i: Int) -> Int { zip(keys[...i].reversed(), known.reversed()).prefix { $0 == $1 }.count }
+            func distance(_ i: Int) -> Double { abs(words[min(i + changed, words.count - 1)].start - lastWord.start) }
+            let best = words.indices
+                .filter { i in
+                    let n = agreeing(i)
+                    // One word alone may be another one that is just the same, unless it is where it was
+                    // or the reading begins with it.
+                    return n >= min(2, known.count) && distance(i) < 1.2 || changed == 0 && n == 1 && (distance(i) < 0.3 || i == 0 && distance(i) < 1.2)
+                }
+                .max { (agreeing($0), -distance($0)) < (agreeing($1), -distance($1)) }
+            if let best { return min(best + 1 + changed, words.count) }
+        }
         return words.firstIndex { ($0.start + $0.end) / 2 > lastWord.end } ?? words.count
     }
 
     private static func endsSentence(_ mark: String) -> Bool { mark.contains { ".!?…".contains($0) } }
 
     /// "Safari," is "Safari" and ",".
-    private static func split(_ word: String) -> (core: String, mark: String) {
+    static func split(_ word: String) -> (core: String, mark: String) {
         var core = Substring(word)
         while let last = core.unicodeScalars.last, marks.contains(last) { core.unicodeScalars.removeLast() }
         return (String(core), String(word[core.endIndex...]))

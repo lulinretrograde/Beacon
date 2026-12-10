@@ -5,61 +5,53 @@ import BeaconCore
 /// to remove it. Every change is saved at once.
 @MainActor
 final class FillerWordsWindow: NSObject, NSTokenFieldDelegate {
-    private let window: NSPanel
     private let field = NSTokenField()
+    private var panel: SpellPanel?
 
-    override init() {
-        window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 420, height: 230),
-                         styleMask: [.titled, .closable, .utilityWindow], backing: .buffered, defer: true)
-        super.init()
-        window.title = "Filler Words"
-        window.isReleasedWhenClosed = false
-        window.hidesOnDeactivate = false
-        window.level = .floating
-
-        let info = NSTextField(wrappingLabelWithString:
-            "Beacon takes these out of what you dictate. Type a word or phrase and press Return to add it.")
-        info.textColor = .secondaryLabelColor
+    func show(look: SpellLook) {
+        panel?.close()
+        let a = look.theme.config
         field.delegate = self
         field.tokenizingCharacterSet = CharacterSet(charactersIn: ",\n")
         field.completionDelay = .infinity
         field.cell?.wraps = true
         field.cell?.isScrollable = false
         field.lineBreakMode = .byWordWrapping
-        let reset = NSButton(title: "Restore Defaults", target: self, action: #selector(restoreDefaults))
-        let done = NSButton(title: "Done", target: self, action: #selector(close))
-
-        let content = NSView()
-        for view in [info, field, reset, done] {
-            view.translatesAutoresizingMaskIntoConstraints = false
-            content.addSubview(view)
-        }
-        NSLayoutConstraint.activate([
-            info.topAnchor.constraint(equalTo: content.topAnchor, constant: 16),
-            info.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 16),
-            info.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -16),
-            field.topAnchor.constraint(equalTo: info.bottomAnchor, constant: 12),
-            field.leadingAnchor.constraint(equalTo: info.leadingAnchor),
-            field.trailingAnchor.constraint(equalTo: info.trailingAnchor),
-            field.heightAnchor.constraint(equalToConstant: 96),
-            content.widthAnchor.constraint(equalToConstant: 420),
-            field.bottomAnchor.constraint(equalTo: done.topAnchor, constant: -12),
-            reset.leadingAnchor.constraint(equalTo: info.leadingAnchor),
-            reset.centerYAnchor.constraint(equalTo: done.centerYAnchor),
-            done.trailingAnchor.constraint(equalTo: info.trailingAnchor),
-            done.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -16),
-        ])
-        window.contentView = content
-        window.setContentSize(content.fittingSize)
-    }
-
-    func show() {
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.font = look.theme.footerFont
+        field.textColor = a.foreground.nsColor
         field.objectValue = FillerWords.load().words
-        if !window.isVisible { window.center() }
-        NSApp.activate(ignoringOtherApps: true)
-        window.makeKeyAndOrderFront(nil)
-        window.makeFirstResponder(field)
-        field.currentEditor()?.selectedRange = NSRange(location: field.currentEditor()?.string.utf16.count ?? 0, length: 0)
+
+        let box = NSView()
+        box.wantsLayer = true
+        box.layer?.cornerRadius = 8
+        box.layer?.borderWidth = 1
+        box.layer?.borderColor = look.effect.glow.withAlphaComponent(0.5).cgColor
+        box.layer?.backgroundColor = look.effect.glow.withAlphaComponent(0.06).cgColor
+        field.translatesAutoresizingMaskIntoConstraints = false
+        box.addSubview(field)
+        NSLayoutConstraint.activate([
+            field.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 8),
+            field.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -8),
+            field.topAnchor.constraint(equalTo: box.topAnchor, constant: 8),
+            field.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -8),
+            field.heightAnchor.constraint(equalToConstant: 96),
+        ])
+
+        let panel = SpellPanel(
+            title: "Filler Words",
+            text: "Beacon leaves these out of what you dictate. Type a word or phrase and press Return to add it.",
+            look: look, content: box,
+            actions: [.init(title: "Done") { [weak self] in self?.save() },
+                      .init(title: "Restore Defaults") { [weak self] in self?.restoreDefaults(look) }],
+            lastIsCancel: false)
+        panel.appearance = NSAppearance(named: .darkAqua)
+        self.panel = panel
+        panel.present()
+        panel.makeFirstResponder(field)
+        if let editor = field.currentEditor() { editor.selectedRange = NSRange(location: editor.string.utf16.count, length: 0) }
     }
 
     func controlTextDidChange(_ notification: Notification) { save() }
@@ -70,14 +62,8 @@ final class FillerWordsWindow: NSObject, NSTokenFieldDelegate {
         do { try FillerWords(words).save() } catch { NSLog("Beacon: filler words: \(error)") }
     }
 
-    @objc private func restoreDefaults() {
-        window.makeFirstResponder(nil)
-        field.objectValue = FillerWords.standard.words
-        save()
-    }
-
-    @objc private func close() {
-        window.makeFirstResponder(nil) // ends editing, which saves
-        window.close()
+    private func restoreDefaults(_ look: SpellLook) {
+        do { try FillerWords.standard.save() } catch { NSLog("Beacon: filler words: \(error)") }
+        show(look: look)
     }
 }

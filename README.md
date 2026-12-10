@@ -43,6 +43,10 @@ under `[dictation]` to another shortcut, or to `""` to turn dictation off.
 Fillers like "um" are left out. Type "filler" in Beacon, or choose menu bar icon › Filler Words…, to change the list,
 which is saved in `~/.config/beacon/filler-words.txt`.
 
+Numbers are written as digits, in English and German: "two hundred and fifty" is 250, "dreiundzwanzigster Dezember" is
+23. Dezember. They stay words where digits would look odd, as in "no one", "two thirds" or "ein bis zwei Tage".
+`digits = false` leaves them as the model hears them.
+
 Speech is recognized on your Mac by [Parakeet Ultra](https://huggingface.co/moondream/parakeet-ultra), Moondream's
 further training of NVIDIA's [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) (CC BY 4.0),
 through [FluidAudio](https://github.com/FluidInference/FluidAudio). It detects the language among 25 European ones.

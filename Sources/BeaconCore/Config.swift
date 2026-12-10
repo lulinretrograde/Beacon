@@ -41,6 +41,7 @@ public struct Config: Equatable, Sendable {
         public var hotkey: KeyCombo?
         public var live: Bool
         public var removeFillers: Bool
+        public var digits: Bool
         public var trailingSpace: Bool
     }
 
@@ -146,6 +147,9 @@ public struct Config: Equatable, Sendable {
     live = true
     # Leave out words like "um". Edit the list with the command "Beacon Filler Words".
     remove_fillers = true
+    # Write numbers as digits, in English and German: 250 instead of "two hundred and fifty". They stay
+    # words where digits would look odd, as in "no one" or "two thirds". false = as the model hears them.
+    digits = true
     # End with a space, so that the next dictation can follow on directly.
     trailing_space = false
 
@@ -258,6 +262,7 @@ public struct Config: Equatable, Sendable {
             hotkey: dictationKey.isEmpty ? nil : try KeyCombo(parsing: dictationKey),
             live: try get("dictation", "live", \.bool),
             removeFillers: try get("dictation", "remove_fillers", \.bool),
+            digits: try get("dictation", "digits", \.bool),
             trailingSpace: try get("dictation", "trailing_space", \.bool)
         )
         effect = Effect(

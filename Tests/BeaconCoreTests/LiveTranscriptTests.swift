@@ -65,8 +65,8 @@ struct LiveTranscriptTests {
     @Test func movedTimesDoNotRepeatWords() {
         var live = LiveTranscript()
         let a = words("one two three four")
-        _ = live.update(a, audioEnd: 1.9, fillers: .standard)
-        _ = live.update(a, audioEnd: 1.9, fillers: .standard)
+        _ = live.update(a, audioEnd: 2, fillers: .standard)
+        _ = live.update(a, audioEnd: 2, fillers: .standard)
         #expect(live.text == "one two three")
         // The recording was cut: the first word is gone, and everything moved a little.
         let b = words("two three four five", from: 0.62)
@@ -109,6 +109,30 @@ struct LiveTranscriptTests {
         _ = live.update(reading(["to", "be", "a"], at: 1.7), audioEnd: 1.7, fillers: .standard)
         _ = live.update(reading(["to", "be", "a", "little"], at: 1.9), audioEnd: 1.9, fillers: .standard)
         #expect(live.text == "do you want")
+    }
+
+    @Test func numbersTheModelRewrites() {
+        func timed(_ words: [String]) -> [LiveWord] {
+            words.enumerated().map { LiveWord($1, start: Double($0) * 0.5, end: Double($0) * 0.5 + 0.3) }
+        }
+        var live = LiveTranscript()
+        for reading in [["eins,", "zwei,", "drei."], ["eins,", "zwei,", "drei,", "vier."], ["eins,", "zwei,", "drei,", "vier,", "das"],
+                        ["1,", "2,", "3,", "4,", "das", "sind"], ["1,", "2,", "3,", "4,", "das", "sind", "3."],
+                        ["1,", "2,", "3,", "4,", "das", "sind", "3,5", "Prozent."]] {
+            let words = timed(reading)
+            _ = live.update(words, audioEnd: words.last!.end + 0.1, fillers: .standard, digits: true)
+        }
+        let last = timed(["1,", "2,", "3,", "4,", "das", "sind", "3,5", "Prozent."])
+        _ = live.update(last, audioEnd: 4, fillers: .standard, digits: true, final: true)
+        #expect(live.text == "1, 2, 3, 4, das sind 3,5 Prozent.")
+    }
+
+    @Test func aWordThatChangesAfterwardsRepeatsNothing() {
+        var live = LiveTranscript()
+        for _ in 0..<2 { _ = live.update(words("to the computer all the time"), audioEnd: 2.7, fillers: .standard) }
+        #expect(live.text == "to the computer all the")
+        for _ in 0..<2 { _ = live.update(words("to the computer all this time now"), audioEnd: 3.2, fillers: .standard) }
+        #expect(live.text == "to the computer all the time")
     }
 
     @Test func nothingSaid() {

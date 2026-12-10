@@ -83,9 +83,12 @@ final class AuraView: NSView {
     static let size: CGFloat = 240
     private static let center = CGPoint(x: size / 2, y: size / 2)
 
+    /// The diameter of an emblem, which leaves out the outer glow and what is too fine to see in small.
+    static let emblemSize: CGFloat = 132
+
     private let effect: Config.Effect
+    private let isEmblem: Bool
     private let glow: NSColor
-    /// The thin lines: the same color, nearly white-hot.
     private let bright: NSColor
 
     /// One layer that turns, with the seconds a turn takes while listening; negative is clockwise.
@@ -100,10 +103,11 @@ final class AuraView: NSView {
     private let sparks = CAEmitterLayer()
     private var turning: [Turning] = []
 
-    init(_ effect: Config.Effect) {
+    init(_ effect: Config.Effect, isEmblem: Bool = false) {
         self.effect = effect
-        glow = effect.color.nsColor
-        bright = glow.blended(withFraction: 0.42, of: .white) ?? glow
+        self.isEmblem = isEmblem
+        glow = effect.glow
+        bright = effect.bright
         let side = Self.size * CGFloat(effect.size)
         super.init(frame: NSRect(x: 0, y: 0, width: side, height: side))
         wantsLayer = true
@@ -121,7 +125,7 @@ final class AuraView: NSView {
         stage.addSublayer(halo)
 
         add(clockRing(), seconds: -24)
-        add(signRing(), seconds: 18)
+        if !isEmblem { add(signRing(), seconds: 18) }
         add(star(), seconds: -11)
         add(hands(), seconds: -5)
         addOrbit(tilt: 1.15, around: (1, 0.35), seconds: 3.2)
@@ -176,7 +180,7 @@ final class AuraView: NSView {
     }
 
     func setLevel(_ level: CGFloat) {
-        let scale = 0.78 + 0.4 * level
+        let scale = isEmblem ? Self.emblemSize / (78 * 2) : 0.78 + 0.4 * level
         animate(0.12) {
             stage.transform = CATransform3DMakeScale(scale, scale, 1)
             halo.opacity = Float(0.6 + 0.4 * level)
@@ -255,7 +259,7 @@ final class AuraView: NSView {
         let path = CGMutablePath()
         path.addEllipse(in: Self.circle(78))
         path.addEllipse(in: Self.circle(70))
-        for i in 0..<60 {
+        for i in 0..<60 where !isEmblem || i % 5 == 0 {
             let angle = CGFloat(i) * .pi / 30
             path.move(to: Self.point(78, angle))
             path.addLine(to: Self.point(i % 5 == 0 ? 70 : 75, angle))
@@ -322,7 +326,7 @@ final class AuraView: NSView {
             line.path = path
             line.fillColor = nil
             line.strokeColor = color.cgColor
-            line.lineWidth = width + extra
+            line.lineWidth = isEmblem ? (width + extra * 0.6) * 1.9 : width + extra
             line.lineJoin = .round
             line.contentsScale = 2 * CGFloat(max(1, effect.size))
             layer.addSublayer(line)

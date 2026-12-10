@@ -105,12 +105,18 @@ final class Dictation {
 
     private var fillers: FillerWords { config.dictation.removeFillers ? .load() : FillerWords([]) }
 
+    private func clean(_ text: String) -> String {
+        let text = fillers.remove(from: text)
+        return config.dictation.digits ? NumberWords.digits(in: text) : text
+    }
+
     private func readAlong(_ recorder: Recorder) async {
         let fillers = fillers
         while !Task.isCancelled {
             do {
                 var next = session
-                let text = try await next.step(recorder.recorded(from: next.offset), transcriber: transcriber, fillers: fillers)
+                let text = try await next.step(recorder.recorded(from: next.offset), transcriber: transcriber, fillers: fillers,
+                                               digits: config.dictation.digits)
                 // A reading that was cancelled half-way is taken again by the final one.
                 guard !Task.isCancelled else { return }
                 session = next
@@ -129,7 +135,8 @@ final class Dictation {
     /// The last words, and the end of the sentence.
     private func finishLive(_ recorder: Recorder) async throws {
         var session = session
-        let text = try await session.step(recorder.recorded(from: session.offset), transcriber: transcriber, fillers: fillers, final: true)
+        let text = try await session.step(recorder.recorded(from: session.offset), transcriber: transcriber, fillers: fillers,
+                                          digits: config.dictation.digits, final: true)
         await modifiersReleased()
         guard !Task.isCancelled else { return }
         let typer = typer, whole = session.transcript.text, inPanel = startedInPanel
@@ -173,7 +180,7 @@ final class Dictation {
                     return try await finishLive(recorder)
                 }
                 // The model needs a moment of audio; anything shorter is an accidental press.
-                let text = samples.count < Int(Recorder.sampleRate * 0.3) ? "" : fillers.remove(from: try await transcriber.transcribe(samples))
+                let text = samples.count < Int(Recorder.sampleRate * 0.3) ? "" : clean(try await transcriber.transcribe(samples))
                 await modifiersReleased()
                 guard !Task.isCancelled else { return }
                 end()
@@ -218,6 +225,6 @@ final class Dictation {
     }
 
     private func show(_ text: String, isError: Bool = false, at place: DictationHUD.Place = .pointer, hideAfter: TimeInterval? = nil) {
-        hud.show(text, isError: isError, at: place, appearance: config.appearance, hideAfter: hideAfter)
+        hud.show(text, isError: isError, at: place, config: config, hideAfter: hideAfter)
     }
 }

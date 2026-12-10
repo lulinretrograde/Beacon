@@ -1,14 +1,14 @@
 import AppKit
 import BeaconCore
 
-/// A small pill with a message from dictation, next to the mouse pointer or at the bottom of the screen.
-/// It never takes focus or clicks.
+/// A short message from dictation in the spell's style, next to the mouse pointer or at the bottom of
+/// the screen. It never takes focus or clicks.
 @MainActor
 final class DictationHUD {
     enum Place { case pointer, screenBottom }
 
     private let window: NSPanel
-    private let view = PillView()
+    private var message: SpellMessage?
     private var hideTimer: Timer?
 
     init() {
@@ -17,35 +17,41 @@ final class DictationHUD {
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         window.backgroundColor = .clear
         window.isOpaque = false
-        window.hasShadow = true
+        window.hasShadow = false
         window.hidesOnDeactivate = false
         window.ignoresMouseEvents = true
         window.isReleasedWhenClosed = false
         window.animationBehavior = .none
-        window.contentView = view
     }
 
-    func show(_ text: String, isError: Bool = false, at place: Place, appearance: Config.Appearance, hideAfter: TimeInterval? = nil) {
+    func show(_ text: String, isError: Bool = false, at place: Place, config: Config, hideAfter: TimeInterval? = nil) {
         hideTimer?.invalidate()
         hideTimer = nil
-        view.theme = Theme(appearance)
-        view.text = text
-        view.isError = isError
+        let look = SpellLook(config, isError: isError)
+        if window.isVisible, let message, message.look.effect == look.effect, message.look.theme.config == look.theme.config {
+            message.text = text // keeps the emblem turning, e.g. while a download counts up
+        } else {
+            let new = SpellMessage(text, look: look)
+            message = new
+            window.contentView = new
+        }
+        guard let message else { return }
 
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
         if let area = screen?.visibleFrame {
-            let size = view.fittingSize(maxWidth: area.width - 40)
-            var origin = NSPoint(x: area.midX - size.width / 2, y: area.minY + 40)
+            let size = message.size(maxWidth: area.width - 20)
+            // The plate is what should be placed, not the glow around it.
+            let margin = SpellPlate.margin
+            var origin = NSPoint(x: area.midX - size.width / 2, y: area.minY + 40 - margin)
             if place == .pointer {
-                origin.x = min(max(mouse.x - size.width / 2, area.minX + 20), area.maxX - size.width - 20)
-                origin.y = mouse.y - size.height - 28
-                if origin.y < area.minY + 8 { origin.y = mouse.y + 28 }
+                origin.x = min(max(mouse.x - size.width / 2, area.minX + 10 - margin), area.maxX - size.width - 10 + margin)
+                origin.y = mouse.y - size.height - 28 + margin
+                if origin.y + margin < area.minY + 8 { origin.y = mouse.y + 28 - margin }
             }
             window.setFrame(NSRect(x: round(origin.x), y: round(origin.y), width: size.width, height: size.height), display: true)
         }
         window.orderFrontRegardless()
-        window.invalidateShadow()
         if let hideAfter {
             hideTimer = Timer.scheduledTimer(withTimeInterval: hideAfter, repeats: false) { [weak self] _ in
                 MainActor.assumeIsolated { self?.hide() }
@@ -57,38 +63,52 @@ final class DictationHUD {
         hideTimer?.invalidate()
         hideTimer = nil
         window.orderOut(nil)
+        window.contentView = nil
+        message = nil
     }
 }
 
-private final class PillView: NSView {
-    var theme: Theme? { didSet { needsDisplay = true } }
-    var text = "" { didSet { needsDisplay = true } }
-    var isError = false { didSet { needsDisplay = true } }
+/// The emblem and one line of text on a plate.
+final class SpellMessage: NSView {
+    let look: SpellLook
+    private let plate: SpellPlate
+    private let emblem: SpellEmblem
+    private let label = NSTextField(labelWithString: "")
+    private static let emblemSide: CGFloat = 38, pad: CGFloat = 8
 
-    override var isFlipped: Bool { true }
-
-    func fittingSize(maxWidth: CGFloat) -> NSSize {
-        guard let theme else { return .zero }
-        let height = round(Theme.lineHeight(theme.footerFont) * 2)
-        return NSSize(width: min(maxWidth, theme.width(of: text, theme.footerFont) + height + 2), height: height)
+    var text: String {
+        get { label.stringValue }
+        set { label.stringValue = newValue; needsLayout = true }
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        guard let theme else { return }
-        let a = theme.config
-        let pill = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: bounds.height / 2, yRadius: bounds.height / 2)
-        a.background.nsColor.setFill()
-        pill.fill()
-        a.border.nsColor.setStroke()
-        pill.stroke()
+    init(_ text: String, look: SpellLook) {
+        self.look = look
+        plate = SpellPlate(look)
+        emblem = SpellEmblem(look, side: Self.emblemSide)
+        super.init(frame: .zero)
+        emblem.translatesAutoresizingMaskIntoConstraints = true
+        label.font = look.theme.footerFont
+        label.textColor = look.theme.config.foreground.nsColor
+        label.lineBreakMode = .byTruncatingTail
+        for view in [plate, emblem, label] { addSubview(view) }
+        self.text = text
+    }
 
-        let x = bounds.height / 2
-        let lineH = Theme.lineHeight(theme.footerFont)
-        let style = NSMutableParagraphStyle()
-        style.lineBreakMode = .byTruncatingTail
-        (text as NSString).draw(
-            in: NSRect(x: x, y: floor((bounds.height - lineH) / 2), width: max(0, bounds.width - x - bounds.height / 2 + 2), height: lineH),
-            withAttributes: [.font: theme.footerFont, .paragraphStyle: style,
-                             .foregroundColor: isError ? a.error.nsColor : a.foreground.nsColor])
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    func size(maxWidth: CGFloat) -> NSSize {
+        let height = Self.emblemSide + Self.pad * 2
+        let width = Self.pad * 2 + Self.emblemSide + 8 + label.intrinsicContentSize.width + height * 0.35
+        return NSSize(width: min(maxWidth, ceil(width) + SpellPlate.margin * 2), height: height + SpellPlate.margin * 2)
+    }
+
+    override func layout() {
+        super.layout()
+        plate.frame = bounds
+        let box = bounds.insetBy(dx: SpellPlate.margin, dy: SpellPlate.margin)
+        emblem.frame = NSRect(x: box.minX + Self.pad, y: box.midY - Self.emblemSide / 2, width: Self.emblemSide, height: Self.emblemSide)
+        let h = label.intrinsicContentSize.height
+        let x = emblem.frame.maxX + 8
+        label.frame = NSRect(x: x, y: round(box.midY - h / 2), width: max(0, box.maxX - x - box.height * 0.2), height: h)
     }
 }
