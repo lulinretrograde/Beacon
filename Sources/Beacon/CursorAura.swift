@@ -82,7 +82,7 @@ final class CursorAura {
         self.effect = effect
         view = AuraView(effect)
         window = NSPanel(contentRect: view.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-        window.level = .popUpMenu // above Beacon's own panel
+        window.level = .popUpMenu // above Beacon's own windows
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         window.backgroundColor = .clear
         window.isOpaque = false

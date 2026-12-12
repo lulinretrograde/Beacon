@@ -4,23 +4,22 @@ import Testing
 struct ConfigTests {
     @Test func defaultsParse() throws {
         let c = Config.standard
-        #expect(c.hotkey.description == "cmd+space")
-        #expect(c.appearance.width == 750)
+        #expect(c.launchAtLogin)
+        #expect(c.appearance.fontSize == 16)
         #expect(c.appearance.background == RGBA(r: 0, g: 0, b: 0))
-        #expect(c.keybinds.next.count == 3)
     }
 
     @Test func userOverridesMergeOverDefaults() throws {
         let c = try Config.parse("""
-        hotkey = "alt+space"
+        launch_at_login = false
         [appearance]
-        width = 900   # wider
-        accent = "#ff000080"
+        font_size = 20   # bigger
+        border = "#ff000080"
         """)
-        #expect(c.hotkey.description == "alt+space")
-        #expect(c.appearance.width == 900)
-        #expect(c.appearance.height == 474)
-        #expect(c.appearance.accent.a > 0.49 && c.appearance.accent.a < 0.51)
+        #expect(!c.launchAtLogin)
+        #expect(c.appearance.fontSize == 20)
+        #expect(c.appearance.cornerRadius == 12)
+        #expect(c.appearance.border.a > 0.49 && c.appearance.border.a < 0.51)
     }
 
     @Test func dictationHotkey() throws {
@@ -44,7 +43,7 @@ struct ConfigTests {
 
     @Test func vocabulary() throws {
         #expect(Config.standard.dictation.vocabulary.words == [])
-        #expect(try Config.parse("[dictation]\nvocabulary = [\"SwiftUI\", \" \", \"Raymarch\"]").dictation.vocabulary.words == ["SwiftUI", "Raymarch"])
+        #expect(try Config.parse("[dictation]\nvocabulary = [\"SwiftUI\", \" \", \"GitHub\"]").dictation.vocabulary.words == ["SwiftUI", "GitHub"])
         #expect(throws: ConfigError.self) { try Config.parse("[dictation]\nvocabulary = [1]") }
     }
 
@@ -55,21 +54,18 @@ struct ConfigTests {
         #expect(throws: ConfigError.self) { try Config.parse("[effect]\ncolor_done = \"blue\"") }
     }
 
-    @Test func newSettings() throws {
-        let c = try Config.parse("show_menu_bar_icon = false\nopen_on = \"main\"\n[effect]\nsize = 2\ncolor = \"#ff8800\"")
-        #expect(!c.showMenuBarIcon)
-        #expect(c.openOn == .main)
+    @Test func effectSize() throws {
+        let c = try Config.parse("[effect]\nsize = 2\ncolor = \"#ff8800\"")
         #expect(c.effect.size == 2)
-        #expect(throws: ConfigError.self) { try Config.parse("open_on = \"left\"") }
         #expect(throws: ConfigError.self) { try Config.parse("[effect]\nsize = 50") }
     }
 
     @Test func unknownKeyIsAnError() {
-        #expect(throws: ConfigError.self) { try Config.parse("[appearance]\nwidht = 900") }
+        #expect(throws: ConfigError.self) { try Config.parse("[appearance]\nfont_szie = 20") }
     }
 
     @Test func wrongTypeIsAnError() {
-        #expect(throws: ConfigError.self) { try Config.parse("[appearance]\nwidth = \"wide\"") }
+        #expect(throws: ConfigError.self) { try Config.parse("[appearance]\nfont_size = \"big\"") }
     }
 
     @Test func badColorIsAnError() {
@@ -78,7 +74,7 @@ struct ConfigTests {
 
     @Test func syntaxErrorNamesTheLine() {
         do {
-            _ = try Config.parse("hotkey = \"cmd+space\"\n\nwidth = ")
+            _ = try Config.parse("launch_at_login = true\n\nhold = ")
             Issue.record("expected an error")
         } catch {
             #expect("\(error)".contains("line 3"))
@@ -89,23 +85,23 @@ struct ConfigTests {
 struct ConfigUpdateTests {
     private let old = """
     # mine
-    hotkey = "alt+space"
+    launch_at_login = false
 
-    [search]
-    paths = [
-      "/Applications",
+    [dictation]
+    vocabulary = [
+      "SwiftUI",
     ]
 
     # looks
     [appearance]
-    width = 900 # wide
+    font_size = 20 # big
     """
 
     @Test func addsWhatIsMissingWhereItBelongs() throws {
         let new = try #require(ConfigUpdate.addingMissing(to: old))
         #expect(try Config.parse(new) == Config.parse(old))
         for line in old.split(separator: "\n") { #expect(new.contains(line)) }
-        let order = ["show_menu_bar_icon", "[search]", "exclude", "# looks\n[appearance]", "corner_radius", "[dictation]", "live = true"]
+        let order = ["[dictation]", "digits", "# looks\n[appearance]", "corner_radius", "[effect]", "sparks"]
         let places = order.map { new.range(of: $0)?.lowerBound }
         #expect(!places.contains(nil))
         #expect(places.compactMap { $0 } == places.compactMap { $0 }.sorted())
@@ -121,7 +117,7 @@ struct ConfigUpdateTests {
 
     @Test func leavesCompleteAndBrokenFilesAlone() {
         #expect(ConfigUpdate.addingMissing(to: Config.defaultTOML) == nil)
-        #expect(ConfigUpdate.addingMissing(to: "hotkey = ") == nil)
+        #expect(ConfigUpdate.addingMissing(to: "launch_at_login = ") == nil)
     }
 
     @Test func worksOnAnEmptyFile() throws {

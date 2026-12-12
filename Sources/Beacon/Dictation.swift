@@ -3,7 +3,7 @@ import AVFoundation
 import BeaconCore
 import Carbon.HIToolbox
 
-/// Hotkey, talk, hotkey, or talk while holding it: the words land in Beacon's search field when it is open, or else in the app in front.
+/// Hotkey, talk, hotkey, or talk while holding it: the words land in the app in front.
 @MainActor
 final class Dictation {
     private enum State { case idle, preparing, listening, transcribing }
@@ -14,7 +14,6 @@ final class Dictation {
             if config.dictation.vocabulary != oldValue.dictation.vocabulary { prepareVocabulary() }
         }
     }
-    private let panel: LauncherPanel
     private let transcriber = Transcriber()
     private let hud = DictationHUD()
     /// What was dictated last, only in memory.
@@ -31,14 +30,12 @@ final class Dictation {
     private var missingMicrophone: String?
     private var work: Task<Void, Never>?
     private var escape: HotKey?
-    private var startedInPanel = false
     /// Reads along while you talk, when live typing is on and possible.
     private var reading: Task<Void, Never>?
     private var session = LiveSession()
     private var typer: LiveTyper?
 
-    init(panel: LauncherPanel, config: Config) {
-        self.panel = panel
+    init(config: Config) {
         self.config = config
         aura = CursorAura(config.effect)
     }
@@ -55,12 +52,6 @@ final class Dictation {
         case .stop: finish()
         case nil: break
         }
-    }
-
-    /// Closing Beacon drops a dictation meant for its search field.
-    func panelDismissed() {
-        // With a recorder, because the permission dialog closes Beacon too.
-        if startedInPanel, state == .listening || state == .transcribing || recorder != nil { cancel() }
     }
 
     /// Downloads the small model for the vocabulary when there is one. Dictation works meanwhile, and
@@ -99,7 +90,6 @@ final class Dictation {
 
     private func prepare() {
         state = .preparing
-        startedInPanel = panel.isKeyWindow
         work = Task {
             do {
                 guard await AVCaptureDevice.requestAccess(for: .audio) else {
@@ -135,8 +125,6 @@ final class Dictation {
     }
 
     private func listen() async throws {
-        // The microphone permission dialog takes focus, which closes Beacon.
-        if startedInPanel, !panel.isVisible { return becomeIdle() }
         let choice = config.dictation.microphone
         let recorder = Recorder(choice) { [weak self] level in
             Task { @MainActor in
@@ -164,8 +152,8 @@ final class Dictation {
         loadVocabulary()
         session = LiveSession()
         typer = nil
-        if config.dictation.live, startedInPanel || TextInserter.isAllowed {
-            if !startedInPanel { typer = LiveTyper() }
+        if config.dictation.live, TextInserter.isAllowed {
+            typer = LiveTyper()
             reading = Task { await readAlong(recorder) }
         } else {
             // Ready by the time the talking is done; a failure shows up when transcribing.
@@ -201,7 +189,7 @@ final class Dictation {
     }
 
     private func add(_ text: String) {
-        if let typer { typer.type(text) } else if !text.isEmpty { panel.insert(text) }
+        typer?.type(text)
     }
 
     /// The last words, and the end of the sentence.
@@ -211,20 +199,15 @@ final class Dictation {
                                           vocabulary: config.dictation.vocabulary, digits: config.dictation.digits, final: true)
         await TextInserter.modifiersReleased()
         guard !Task.isCancelled else { return }
-        let typer = typer, whole = session.transcript.text, inPanel = startedInPanel
+        let typer = typer, whole = session.transcript.text
         end(whole.isEmpty ? .failed : .done)
         guard !whole.isEmpty else { return show("Didn't hear anything", hideAfter: 2) }
-        if inPanel {
-            // The end of a sentence would only get in the way of the search.
-            let added = DictatedText.searchQuery(from: text)
-            if !added.isEmpty { panel.insert((text.hasPrefix(" ") ? " " : "") + added) }
-        } else if let typer {
-            remember(whole)
-            typer.type(text + (config.dictation.trailingSpace ? " " : ""))
-            if !typer.waiting.isEmpty {
-                TextInserter.copy(typer.waiting.trimmingCharacters(in: .whitespaces))
-                show("You switched apps: the rest is copied, press ⌘V", hideAfter: 5)
-            }
+        guard let typer else { return }
+        remember(whole)
+        typer.type(text + (config.dictation.trailingSpace ? " " : ""))
+        if !typer.waiting.isEmpty {
+            TextInserter.copy(typer.waiting.trimmingCharacters(in: .whitespaces))
+            show("You switched apps: the rest is copied, press ⌘V", hideAfter: 5)
         }
     }
 
@@ -236,7 +219,7 @@ final class Dictation {
         guard let last else { return show("Nothing dictated since Beacon started", hideAfter: 3) }
         Task {
             await TextInserter.modifiersReleased()
-            // The app in front needs a moment to get its focus back from Beacon.
+            // The app in front needs a moment to get its focus back from the menu.
             try? await Task.sleep(for: .milliseconds(120))
             if !TextInserter.insert(last + (config.dictation.trailingSpace ? " " : "")) { show(TextInserter.notAllowed, hideAfter: 6) }
         }
@@ -274,9 +257,6 @@ final class Dictation {
 
     private func deliver(_ text: String) {
         guard !text.isEmpty else { return show("Didn't hear anything", hideAfter: 2) }
-        if startedInPanel || panel.isKeyWindow {
-            return panel.insert(DictatedText.searchQuery(from: text))
-        }
         // First, so that it isn't lost when inserting goes wrong.
         remember(text)
         if !TextInserter.insert(text + (config.dictation.trailingSpace ? " " : "")) { show(TextInserter.notAllowed, hideAfter: 6) }

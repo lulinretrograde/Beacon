@@ -1,7 +1,7 @@
 import AppKit
 import BeaconCore
 
-/// A short message from dictation in the launcher's style, next to the mouse pointer or at the bottom of
+/// A short message from dictation in Beacon's style, next to the mouse pointer or at the bottom of
 /// the screen. It never takes focus or clicks.
 @MainActor
 final class DictationHUD {
@@ -67,7 +67,7 @@ final class DictationHUD {
     }
 }
 
-/// One line of text on the launcher's background.
+/// One line of text on Beacon's background.
 final class HUDMessage: NSView {
     let look: DialogLook
     private let plate: DialogPlate
@@ -83,7 +83,7 @@ final class HUDMessage: NSView {
         self.look = look
         plate = DialogPlate(look, cornerRadius: min(10, CGFloat(look.theme.config.cornerRadius)))
         super.init(frame: .zero)
-        label.font = look.theme.footerFont
+        label.font = look.theme.textFont
         label.textColor = look.titleColor
         label.lineBreakMode = .byTruncatingTail
         for view in [plate, label] { addSubview(view) }

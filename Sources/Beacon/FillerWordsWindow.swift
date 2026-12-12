@@ -20,7 +20,7 @@ final class FillerWordsWindow: NSObject, NSTokenFieldDelegate {
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
-        field.font = look.theme.footerFont
+        field.font = look.theme.textFont
         field.textColor = a.foreground.nsColor
         field.objectValue = FillerWords.load().words
 

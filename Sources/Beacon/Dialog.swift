@@ -1,7 +1,7 @@
 import AppKit
 import BeaconCore
 
-/// How Beacon's messages and windows look: like the launcher.
+/// How Beacon's messages and windows look.
 struct DialogLook {
     var theme: Theme
     var isError: Bool
@@ -26,7 +26,7 @@ struct DialogLook {
     }
 }
 
-/// The launcher's background: its color, border, corners, and the blur if that is on.
+/// The background of Beacon's windows: its color, border, corners, and the blur if that is on.
 final class DialogPlate: NSView {
     init(_ look: DialogLook, cornerRadius: CGFloat? = nil) {
         super.init(frame: .zero)
@@ -50,7 +50,7 @@ final class DialogPlate: NSView {
     required init?(coder: NSCoder) { fatalError("not used") }
 }
 
-/// A label with its key, as in the launcher's footer, but to click. It lights up under the mouse.
+/// A label with its key, to click. It lights up under the mouse.
 final class DialogButton: NSButton {
     private let look: DialogLook
     private let key: String?
@@ -78,17 +78,17 @@ final class DialogButton: NSButton {
     override func mouseEntered(with event: NSEvent) { isHovered = true }
     override func mouseExited(with event: NSEvent) { isHovered = false }
 
-    private var lineHeight: CGFloat { Theme.lineHeight(look.theme.footerFont) }
+    private var lineHeight: CGFloat { Theme.lineHeight(look.theme.textFont) }
     private var capHeight: CGFloat { round(lineHeight * 1.25) }
-    private func capWidth(_ key: String) -> CGFloat { max(capHeight, look.theme.width(of: key, look.theme.footerFont) + 10) }
+    private func capWidth(_ key: String) -> CGFloat { max(capHeight, look.theme.width(of: key, look.theme.textFont) + 10) }
 
     override var intrinsicContentSize: NSSize {
-        let text = look.theme.width(of: title, look.theme.footerFont)
+        let text = look.theme.width(of: title, look.theme.textFont)
         return NSSize(width: 16 + text + (key.map { capWidth($0) + 6 } ?? 0), height: capHeight + 8)
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let font = look.theme.footerFont, a = look.theme.config
+        let font = look.theme.textFont, a = look.theme.config
         if isHovered || isHighlighted {
             a.selection.nsColor.withAlphaComponent(isHighlighted ? 1 : 0.7).setFill()
             NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
@@ -103,9 +103,9 @@ final class DialogButton: NSButton {
     }
 }
 
-/// A window in the launcher's style: the title where the search field is, then the text, whatever is put in, and
-/// a footer with the buttons. Return presses the first button. Escape presses the last one, or the first
-/// where the last isn't a way out. Like the launcher it leaves the app underneath active.
+/// A window with a title bar, then the text, whatever is put in, and a footer with the buttons. Return presses
+/// the first button. Escape presses the last one, or the first where the last isn't a way out. It leaves the
+/// app underneath active.
 @MainActor
 final class DialogPanel: NSPanel {
     struct Action {
@@ -143,11 +143,11 @@ final class DialogPanel: NSPanel {
 
         let theme = look.theme, a = theme.config
         let heading = NSTextField(labelWithString: title)
-        heading.font = theme.searchFont
+        heading.font = theme.titleFont
         heading.textColor = look.titleColor
         heading.lineBreakMode = .byTruncatingTail
         let body = NSTextField(wrappingLabelWithString: text)
-        body.font = theme.footerFont
+        body.font = theme.textFont
         body.textColor = a.foreground.nsColor
         body.isSelectable = false
         let buttons = NSStackView()
@@ -169,7 +169,7 @@ final class DialogPanel: NSPanel {
         let top = divider(), bottom = divider()
 
         let plate = DialogPlate(look)
-        let edge = CGFloat(a.padding) * 2 + 4
+        let edge = theme.padding * 2 + 4
         for view in [heading, top, body, bottom, buttons] + (content.map { [$0] } ?? []) {
             view.translatesAutoresizingMaskIntoConstraints = false
             plate.addSubview(view)
@@ -177,19 +177,19 @@ final class DialogPanel: NSPanel {
         body.setContentCompressionResistancePriority(.required, for: .vertical)
         // A wrapping label needs its width to know its height.
         body.preferredMaxLayoutWidth = width - edge * 2
-        let footerHeight = round(CGFloat(a.rowHeight) + CGFloat(a.padding))
+        let footerHeight = theme.buttonBarHeight
         var constraints = [
             plate.widthAnchor.constraint(equalToConstant: width),
             heading.leadingAnchor.constraint(equalTo: plate.leadingAnchor, constant: edge),
             heading.trailingAnchor.constraint(equalTo: plate.trailingAnchor, constant: -edge),
-            heading.centerYAnchor.constraint(equalTo: plate.topAnchor, constant: theme.searchBarHeight / 2),
-            top.topAnchor.constraint(equalTo: plate.topAnchor, constant: theme.searchBarHeight),
+            heading.centerYAnchor.constraint(equalTo: plate.topAnchor, constant: theme.titleBarHeight / 2),
+            top.topAnchor.constraint(equalTo: plate.topAnchor, constant: theme.titleBarHeight),
             body.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
             body.trailingAnchor.constraint(equalTo: heading.trailingAnchor),
             body.topAnchor.constraint(equalTo: top.bottomAnchor, constant: 16),
             bottom.topAnchor.constraint(equalTo: (content ?? body).bottomAnchor, constant: 18),
             bottom.bottomAnchor.constraint(equalTo: plate.bottomAnchor, constant: -footerHeight),
-            buttons.trailingAnchor.constraint(equalTo: plate.trailingAnchor, constant: -CGFloat(a.padding)),
+            buttons.trailingAnchor.constraint(equalTo: plate.trailingAnchor, constant: -theme.padding),
             buttons.centerYAnchor.constraint(equalTo: bottom.bottomAnchor, constant: footerHeight / 2),
         ]
         for line in [top, bottom] {

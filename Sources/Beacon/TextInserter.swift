@@ -18,7 +18,7 @@ enum TextInserter {
     }
 
     /// What to say after `insert` returned false.
-    static let notAllowed = "Copied, press ⌘V. To have it typed for you, open Beacon and run \"Allow Pasting\""
+    static let notAllowed = "Copied, press ⌘V. To have it typed for you, choose menu bar icon › Allow Pasting"
 
     /// Waits until no shortcut is held down any more; it would turn inserted text into other shortcuts.
     static func modifiersReleased() async {

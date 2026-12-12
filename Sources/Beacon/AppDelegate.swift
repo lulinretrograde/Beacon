@@ -4,162 +4,41 @@ import ServiceManagement
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
-    private let showOnLaunch: Bool
-    private let snapshotPath: String?
+    private enum Problem { case config, hotKey }
+
     private var config = Config.standard
     private var configText: String?
-    private let catalog = AppCatalog()
-    private let icons = IconCache()
-    private let running = RunningApps()
-    private var panel: LauncherPanel!
-    private var hotKey: HotKey?
-    private var statusItem: NSStatusItem?
-    private var openItem: NSMenuItem?
+    private var problems: [Problem: String] = [:]
+    /// Tells about a new problem, since the menu is only seen when it is opened.
+    private let notice = DictationHUD()
+    private var statusItem: NSStatusItem!
+    private var problemItems: [NSMenuItem] = []
     private var dictationItem: NSMenuItem?
-    private var fillerWordsItem: NSMenuItem?
     private var allowPastingItem: NSMenuItem?
     private lazy var fillerWordsWindow = FillerWordsWindow()
-    private var scripts: ScriptLauncher!
     private var dictation: Dictation!
     private var dictationHotKey: HotKey?
     /// The shortcut changed during a dictation; registering it again would lose the release of a held key.
     private var dictationHotKeyIsOutdated = false
-    private var appHotKeys: [HotKey] = []
     private var configWatcher: FileWatcher?
-    private var appWatcher: FileWatcher?
-
-    init(showOnLaunch: Bool, snapshotPath: String?) {
-        self.showOnLaunch = showOnLaunch
-        self.snapshotPath = snapshotPath
-    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if snapshotPath == nil, quitIfAlreadyRunning() { return }
-        if snapshotPath == nil { addNewSettings() }
+        if quitIfAlreadyRunning() { return }
+        addNewSettings()
         let error = loadConfig()
 
-        panel = LauncherPanel(config: config, catalog: catalog, icons: icons, running: running)
-        panel.onLaunch = { [weak self] entry in self?.launch(entry) }
-        panel.onReveal = { app in NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: app.path)]) }
-        panel.onOpenConfig = { [weak self] in self?.openConfig() }
-        panel.onQuit = { [weak self] app in
-            if let message = self?.running.quit(app) { self?.panel.showNotice(message) }
-        }
-        panel.onRestart = { [weak self] app in self?.restart(app) }
-        running.onChange = { [weak self] in if self?.panel.isVisible == true { self?.panel.render() } }
-        panel.showError(error, about: .config)
-        scripts = ScriptLauncher(panel: panel, config: config)
-        scripts.onStart = { [weak self] in self?.catalog.recordLaunch(.script($0)) }
-        dictation = Dictation(panel: panel, config: config)
-        panel.onDismiss = { [weak self] in self?.dictation.panelDismissed() }
+        dictation = Dictation(config: config)
         dictation.onEnd = { [weak self] in
             guard let self, self.dictationHotKeyIsOutdated else { return }
             self.registerDictationHotKey()
         }
 
-        catalog.onChange = { [weak self] in
-            guard let self else { return }
-            self.icons.preload(self.catalog.apps)
-            self.panel.reload(keepSelection: true)
-            self.registerAppHotKeys()
-        }
-        catalog.onSettings = { [weak self] in self?.panel.reload(keepSelection: true) }
-        catalog.scripts = config.scripts
-        catalog.apply(config.search)
-
-        applyStatusItem()
-        registerHotKey()
+        setUpStatusItem()
+        report(error, about: .config)
         registerDictationHotKey()
         watchConfig()
-        watchApps()
         applyLoginItem()
-
-        if let snapshotPath {
-            takeSnapshot(snapshotPath)
-            return
-        }
         dictation.prepareVocabulary()
-        if showOnLaunch { panel.present() }
-        warnIfSpotlightHoldsHotKey()
-    }
-
-    /// Waits for the app scan and icons, renders the panel to a PNG and quits.
-    private func takeSnapshot(_ path: String) {
-        panel.present()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-            MainActor.assumeIsolated {
-                self.panel.reload(keepSelection: false)
-                do {
-                    try self.panel.snapshot(to: URL(fileURLWithPath: path),
-                                            query: ProcessInfo.processInfo.environment["BEACON_SNAPSHOT_QUERY"] ?? "")
-                    print("wrote \(path)")
-                    exit(0)
-                } catch {
-                    FileHandle.standardError.write(Data("snapshot failed: \(error)\n".utf8))
-                    exit(1)
-                }
-            }
-        }
-    }
-
-    // MARK: Launching
-
-    private func launch(_ entry: Entry) {
-        switch entry {
-        case .app(let app):
-            catalog.recordLaunch(entry)
-            open(app)
-        case .command(let id, _):
-            catalog.recordLaunch(entry)
-            if let command = Command(id: id) { run(command) }
-        case .script(let script): scripts.launch(script) // counted when it starts
-        case .setting(let setting):
-            catalog.recordLaunch(entry)
-            if let url = setting.url { NSWorkspace.shared.open(url) }
-        case .result(let text): TextInserter.copy(text)
-        case .confirm, .line: break // only in lists of their own
-        }
-    }
-
-    private func open(_ app: AppItem) {
-        let cfg = NSWorkspace.OpenConfiguration()
-        cfg.activates = true
-        NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: app.path), configuration: cfg) { [weak self] _, error in
-            guard let error else { return }
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    DialogPanel.alert("Couldn't open \(app.name)", error.localizedDescription, look: DialogLook(self.config, isError: true))
-                }
-            }
-        }
-    }
-
-    private func restart(_ app: AppItem) {
-        let message = running.restart(app) { [weak self] message in
-            guard let self else { return }
-            // The app may have taken the focus with a question, and closed Beacon.
-            if self.panel.isVisible { return self.panel.showNotice(message) }
-            DialogPanel.alert("Couldn't restart \(app.name)", message, look: DialogLook(self.config, isError: true))
-        }
-        if let message { panel.showNotice(message) }
-    }
-
-    private func run(_ command: Command) {
-        switch command {
-        case .fillerWords: editFillerWords()
-        case .config: openConfig()
-        case .lastDictation: dictation.insertLast()
-        case .allowPasting: allowPasting()
-        case .reload: reloadEverything()
-        case .quit: NSApp.terminate(nil)
-        }
-    }
-
-    /// Opening Beacon.app while it runs shows it, another way in without the menu bar icon.
-    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        panel.present()
-        return false
     }
 
     /// Only one Beacon at a time: a second copy started from the bundle leaves.
@@ -213,41 +92,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard text != configText else { return }
         let old = config
         let error = loadConfig()
-        panel.showError(error, about: .config)
+        report(error, about: .config)
         guard error == nil else { return }
-        // First, so that a shortcut can move from an app to Beacon itself.
-        if config.appHotKeys != old.appHotKeys { unregisterAppHotKeys() }
-        if config.hotkey != old.hotkey { registerHotKey() }
         if config.dictation.hotkey != old.dictation.hotkey { registerDictationHotKey() }
-        if config.appHotKeys != old.appHotKeys { registerAppHotKeys() }
-        if config.showMenuBarIcon != old.showMenuBarIcon { applyStatusItem() }
-        if config.search != old.search {
-            catalog.apply(config.search)
-            watchApps()
-        }
         if config.launchAtLogin != old.launchAtLogin { applyLoginItem() }
-        if config != old {
-            catalog.scripts = config.scripts
-            scripts.config = config
-            scripts.configChanged()
-            panel.apply(config: config)
-            dictation.config = config
-        }
+        if config != old { dictation.config = config }
         updateMenu()
     }
 
     private func watchConfig() {
         configWatcher = FileWatcher(paths: [ConfigLocation.directory.path], latency: 0.15, fileLevel: true) { [weak self] in
             MainActor.assumeIsolated { self?.reloadConfig() }
-        }
-    }
-
-    private func watchApps() {
-        appWatcher = FileWatcher(paths: config.search.paths, latency: 2) { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                self.catalog.apply(self.config.search)
-            }
         }
     }
 
@@ -263,21 +118,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func reloadEverything() {
         configText = nil
         reloadConfig()
-        scripts.reload()
-        registerHotKey()
         registerDictationHotKey()
-        registerAppHotKeys()
-        catalog.apply(config.search)
     }
 
     // MARK: Hotkey
-
-    private func registerHotKey() {
-        hotKey?.unregister()
-        hotKey = HotKey(config.hotkey) { [weak self] in self?.panel.toggle() }
-        panel.showError(hotKey == nil ? "couldn't register the hotkey \(config.hotkey): another app uses it" : nil, about: .hotKey)
-        updateMenu()
-    }
 
     private func registerDictationHotKey() {
         dictationHotKeyIsOutdated = dictation.isActive
@@ -289,107 +133,68 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                      action: { [weak self] in self?.dictation.pressed(at: HotKey.eventTime) })
         }
         let failed = dictationHotKey == nil ? config.dictation.hotkey : nil
-        panel.showError(failed.map { "couldn't register the dictation hotkey \($0): it is already in use" }, about: .dictationHotKey)
+        report(failed.map { "couldn't register the dictation hotkey \($0): it is already in use" }, about: .hotKey)
         updateMenu()
     }
 
-    /// Again whenever the apps change, since they come and go.
-    private func registerAppHotKeys() {
-        unregisterAppHotKeys()
-        guard !catalog.apps.isEmpty else { return } // the first scan is still under way
-        var problem: String?
-        for wanted in config.appHotKeys {
-            guard let app = wanted.find(in: catalog.apps) else {
-                problem = problem ?? "hotkeys: there is no app \"\(wanted.app)\""
-                continue
-            }
-            let key = HotKey(wanted.combo) { [weak self] in
-                guard let self else { return }
-                if self.panel.isVisible { self.panel.dismiss() }
-                self.launch(.app(app))
-            }
-            if let key { appHotKeys.append(key) } else {
-                problem = problem ?? "couldn't register the hotkey \(wanted.combo) for \(app.name): it is already in use"
-            }
-        }
-        panel.showError(problem, about: .appHotKeys)
-    }
+    // MARK: Problems
 
-    private func unregisterAppHotKeys() {
-        for key in appHotKeys { key.unregister() }
-        appHotKeys = []
-    }
-
-    private func warnIfSpotlightHoldsHotKey() {
-        guard config.hotkey.keyCode == 49, config.hotkey.modifiers == [.command], HotKey.spotlightOwnsCmdSpace() else { return }
-        DialogPanel.alert("Spotlight is using ⌘Space", """
-        To open Beacon with ⌘Space, turn off "Show Spotlight search" in System Settings › Keyboard › \
-        Keyboard Shortcuts… › Spotlight. Beacon picks it up right away. Until then, open Beacon from its menu bar icon, \
-        or set another hotkey in the config.
-        """, look: DialogLook(config), actions: [
-            .init(title: "Open Keyboard Settings") {
-                guard let url = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension") else { return }
-                NSWorkspace.shared.open(url)
-            },
-            .init(title: "Not Now"),
-        ])
+    private func report(_ message: String?, about problem: Problem) {
+        let old = problems[problem]
+        problems[problem] = message
+        if let message, message != old { notice.show(message, isError: true, at: .screenBottom, config: config, hideAfter: 6) }
+        updateMenu()
     }
 
     // MARK: Menu bar
-
-    private func applyStatusItem() {
-        if config.showMenuBarIcon, statusItem == nil { setUpStatusItem() }
-        if !config.showMenuBarIcon, let item = statusItem {
-            NSStatusBar.system.removeStatusItem(item)
-            statusItem = nil
-        }
-    }
 
     private func setUpStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = MenuBarIcon.image
 
         let menu = NSMenu()
-        let open = NSMenuItem(title: "Open Beacon", action: #selector(openPanel), keyEquivalent: "")
-        menu.addItem(open)
-        openItem = open
         let dictate = NSMenuItem(title: "Dictate", action: #selector(toggleDictation), keyEquivalent: "")
         menu.addItem(dictate)
         dictationItem = dictate
-        let fillerWords = NSMenuItem(title: "Filler Words…", action: #selector(editFillerWords), keyEquivalent: "")
-        menu.addItem(fillerWords)
-        fillerWordsItem = fillerWords
+        menu.addItem(NSMenuItem(title: "Insert Last Dictation", action: #selector(insertLastDictation), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: "Filler Words…", action: #selector(editFillerWords), keyEquivalent: ""))
         let allowPasting = NSMenuItem(title: "Allow Pasting…", action: #selector(allowPasting), keyEquivalent: "")
         menu.addItem(allowPasting)
         allowPastingItem = allowPasting
-        menu.delegate = self
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Edit Config…", action: #selector(openConfig), keyEquivalent: ","))
         menu.addItem(NSMenuItem(title: "Reload", action: #selector(reloadEverything), keyEquivalent: "r"))
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit Beacon", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         for i in menu.items where i.action != #selector(NSApplication.terminate(_:)) { i.target = self }
+        menu.delegate = self
         item.menu = menu
         statusItem = item
         updateMenu()
     }
 
     private func updateMenu() {
-        openItem?.title = "Open Beacon    \(config.hotkey.glyphs.joined())"
-        dictationItem?.isHidden = config.dictation.hotkey == nil
-        fillerWordsItem?.isHidden = config.dictation.hotkey == nil
+        guard let menu = statusItem?.menu else { return }
         dictationItem?.title = "Dictate    \(config.dictation.hotkey?.glyphs.joined() ?? "")"
+        for item in problemItems { menu.removeItem(item) }
+        problemItems = problems.values.sorted().map { message in
+            let item = NSMenuItem(title: message, action: nil, keyEquivalent: "")
+            item.attributedTitle = NSAttributedString(string: message, attributes: [.foregroundColor: config.appearance.error.nsColor])
+            item.isEnabled = false
+            return item
+        }
+        if !problemItems.isEmpty { problemItems.append(.separator()) }
+        for (i, item) in problemItems.enumerated() { menu.insertItem(item, at: i) }
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        allowPastingItem?.isHidden = config.dictation.hotkey == nil || TextInserter.isAllowed
+        allowPastingItem?.isHidden = TextInserter.isAllowed
     }
 
     @objc private func toggleDictation() { dictation.toggle() }
+    @objc private func insertLastDictation() { dictation.insertLast() }
     @objc private func editFillerWords() { fillerWordsWindow.show(look: DialogLook(config)) }
     @objc private func allowPasting() { TextInserter.requestPermission() }
-
-    @objc private func openPanel() { panel.present() }
 
     // MARK: Login item
 

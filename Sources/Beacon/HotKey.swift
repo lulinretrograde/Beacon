@@ -68,16 +68,4 @@ final class HotKey {
             return noErr
         }, specs.count, &specs, nil, &handler)
     }
-
-    /// Whether Spotlight's own "Show Spotlight search" shortcut is on and set to cmd+space.
-    /// macOS keeps it as symbolic hotkey 64; with no entry the system default (on, cmd+space) applies.
-    static func spotlightOwnsCmdSpace() -> Bool {
-        guard let all = UserDefaults(suiteName: "com.apple.symbolichotkeys")?.dictionary(forKey: "AppleSymbolicHotKeys"),
-              let entry = all["64"] as? [String: Any] else { return true }
-        let enabled = (entry["enabled"] as? Bool) ?? ((entry["enabled"] as? Int) == 1)
-        guard enabled else { return false }
-        let params = ((entry["value"] as? [String: Any])?["parameters"] as? [Int]) ?? []
-        // parameters: [character, virtual key code, modifier mask]; 49 = space, 1048576 = command
-        return params.count < 3 || (params[1] == 49 && params[2] == 1_048_576)
-    }
 }

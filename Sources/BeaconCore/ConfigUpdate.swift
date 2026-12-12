@@ -81,7 +81,7 @@ public enum ConfigUpdate {
         return (items, sectionComments)
     }
 
-    /// The name of the table that `line` begins, e.g. "search" or "scripts.say".
+    /// The name of the table that `line` begins, e.g. "dictation".
     private static func header(in line: String) -> String? {
         guard line.trimmingCharacters(in: .whitespaces).hasPrefix("["), var table = try? TOML.parse(line) else { return nil }
         var path: [String] = []

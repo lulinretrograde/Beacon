@@ -2,17 +2,17 @@ import Testing
 @testable import BeaconCore
 
 struct VocabularyTests {
-    private let list = Vocabulary(["SwiftUI", "Raymarch", "iPhone", "Müller-Lüdenscheid", "kubernetes", "New York Times"])
+    private let list = Vocabulary(["SwiftUI", "GitHub", "iPhone", "Müller-Lüdenscheid", "kubernetes", "New York Times"])
 
     @Test func joinsAndSpells() {
-        #expect(list.apply(to: "I use swift ui and ray march.") == "I use SwiftUI and Raymarch.")
+        #expect(list.apply(to: "I use swift ui and git hub.") == "I use SwiftUI and GitHub.")
         #expect(list.apply(to: "Swift-UI, SWIFTUI or swiftui?") == "SwiftUI, SwiftUI or SwiftUI?")
         #expect(list.apply(to: "Herr müller lüdenscheid kommt.") == "Herr Müller-Lüdenscheid kommt.")
         #expect(list.apply(to: "the new york times wrote") == "the New York Times wrote")
     }
 
     @Test func wholeWordsOnly() {
-        for text in ["a swift uint", "swiftuis", "array march", "ray marching", "the swift bird"] { #expect(list.apply(to: text) == text) }
+        for text in ["a swift uint", "swiftuis", "argit hub", "git hubing", "the swift bird"] { #expect(list.apply(to: text) == text) }
     }
 
     @Test func punctuationInsideMeansSeparateWords() {
@@ -33,7 +33,7 @@ struct VocabularyTests {
     }
 
     @Test func anEmptyListChangesNothing() {
-        let text = " Swift  UI,\n ray march "
+        let text = " Swift  UI,\n git hub "
         #expect(Vocabulary([]).apply(to: text) == text)
         #expect(Vocabulary(["", " ", "-"]).apply(to: text) == text)
         #expect(Vocabulary(["Yahoo!"]).apply(to: "ask yahoo.") == "ask Yahoo!.")
@@ -47,7 +47,7 @@ struct VocabularyTests {
 }
 
 struct LiveVocabularyTests {
-    private let list = Vocabulary(["SwiftUI", "Raymarch", "iPhone", "New York Times"])
+    private let list = Vocabulary(["SwiftUI", "GitHub", "iPhone", "New York Times"])
 
     private func timed(_ text: String) -> [LiveWord] {
         text.split(separator: " ").enumerated().map { LiveWord(String($1), start: Double($0) * 0.5, end: Double($0) * 0.5 + 0.3) }
@@ -73,8 +73,8 @@ struct LiveVocabularyTests {
     }
 
     @Test func liveAndNotLiveSpellTheSame() {
-        for text in ["I use swift ui and ray march every day.", "Swift UI, then Ray March. I phone you, or iphone you.", "It was swift. UI is hard.",
-                     "Read the new york times, or the new york post.", "Um, iphone is um a ray march thing.", "We have twenty two swift ui views and I phone 15.",
+        for text in ["I use swift ui and git hub every day.", "Swift UI, then Ray March. I phone you, or iphone you.", "It was swift. UI is hard.",
+                     "Read the new york times, or the new york post.", "Um, iphone is um a git hub thing.", "We have twenty two swift ui views and I phone 15.",
                      "It ends with swift", "It ends with swift ui"] {
             let plain = NumberWords.digits(in: list.apply(to: FillerWords.standard.remove(from: text)), except: list)
             #expect(run(growing(text), digits: true) == plain)
